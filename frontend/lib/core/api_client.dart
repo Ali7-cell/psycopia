@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// token injection, and single-flight auto-refresh.
 class ApiClient {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static const Duration _timeout = Duration(seconds: 15);
+  static const Duration _timeout = Duration(seconds: 30);
 
   /// Override at build time via `--dart-define=API_BASE_URL=...` for local dev.
   /// Defaults to the live FastAPI Cloud production backend.

@@ -41,13 +41,13 @@ class AthleteCreate(BaseModel):
 
 
 class AthleteDocument(BaseModel):
-    """Internal representation of an athlete document in MongoDB."""
+    """Internal representation of an athlete document."""
 
     id: PyObjectId = Field(alias="_id")
     user_id: str
-    age: int
-    gender: str
-    sport: str
+    age: Optional[int] = None
+    gender: Optional[str] = None
+    sport: Optional[str] = None
     injury_date: Optional[datetime] = None
     surgery_date: Optional[datetime] = None
     recovery_week: int = 1
@@ -65,9 +65,9 @@ class AthletePublic(BaseModel):
 
     id: PyObjectId = Field(alias="_id")
     user_id: str
-    age: int
-    gender: str
-    sport: str
+    age: Optional[int] = None
+    gender: Optional[str] = None
+    sport: Optional[str] = None
     injury_date: Optional[datetime] = None
     surgery_date: Optional[datetime] = None
     recovery_week: int
