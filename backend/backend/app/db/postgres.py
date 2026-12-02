@@ -119,21 +119,21 @@ async def connect_to_postgres() -> None:
     """Open the psycopg3 ConnectionPool and verify Neon connectivity."""
     global _pool
     logger.info("Connecting to Neon Postgres…")
+    conninfo = settings.DATABASE_URL.replace("&channel_binding=require", "").replace("?channel_binding=require&", "?").replace("?channel_binding=require", "")
     _pool = ConnectionPool(
-        conninfo=settings.DATABASE_URL,
-        min_size=1,
+        conninfo=conninfo,
+        min_size=0,
         max_size=5,
+        timeout=15.0,
         open=True,
-        kwargs={"row_factory": dict_row, "autocommit": True},
+        kwargs={"row_factory": dict_row, "autocommit": True, "connect_timeout": 10},
     )
     try:
         db = PostgresDB(_pool)
         await db.ping()
         logger.info("Connected to Neon Postgres successfully.")
     except Exception:
-        logger.exception("Failed to ping Neon Postgres on startup")
-        await close_postgres_connection()
-        raise
+        logger.exception("Initial Neon Postgres ping failed; pool remains open for lazy reconnect")
 
 
 async def close_postgres_connection() -> None:

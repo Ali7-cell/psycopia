@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,13 +11,11 @@ class ApiClient {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const Duration _timeout = Duration(seconds: 15);
 
-  /// Override at build time via `--dart-define=API_BASE_URL=https://api.example.com`.
-  /// Defaults to 10.0.2.2:8000 for Android emulator, localhost:8000 for web/desktop.
+  /// Override at build time via `--dart-define=API_BASE_URL=...` for local dev.
+  /// Defaults to the live FastAPI Cloud production backend.
   static String get baseUrl {
     if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
-    if (kIsWeb) return 'http://localhost:8000';
-    if (Platform.isAndroid) return 'http://10.0.2.2:8000';
-    return 'http://localhost:8000';
+    return 'https://psycopia.fastapicloud.dev';
   }
 
   static const _accessTokenKey = 'psycopia_access_token';

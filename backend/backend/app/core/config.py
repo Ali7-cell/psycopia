@@ -54,9 +54,10 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL")
     @classmethod
     def database_url_must_not_be_empty(cls, v: str) -> str:
-        if not v or not v.strip():
+        cleaned = v.lstrip("\ufeff").strip() if v else ""
+        if not cleaned:
             raise ValueError("DATABASE_URL (Neon Postgres URI) is required and must not be empty")
-        return v.strip()
+        return cleaned
 
     @field_validator("JWT_SECRET_KEY")
     @classmethod
