@@ -9,15 +9,17 @@ import '../../core/auth_state.dart';
 import '../../core/toast_service.dart';
 
 class ResearcherProfileScreen extends ConsumerStatefulWidget {
-  const ResearcherProfileScreen({super.key});
+  final int refreshTick;
+
+  const ResearcherProfileScreen({super.key, this.refreshTick = 0});
 
   @override
   ConsumerState<ResearcherProfileScreen> createState() => _ResearcherProfileScreenState();
 }
 
 class _ResearcherProfileScreenState extends ConsumerState<ResearcherProfileScreen> {
-  final _nameController = TextEditingController(text: 'Dr. Kinza');
-  final _emailController = TextEditingController(text: 'researcher@psycopia.org');
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _institutionController = TextEditingController(text: 'Dept. of Clinical Rehabilitation & Biomechanics');
   final _irbController = TextEditingController(text: 'IRB-2026-904-ACL');
 
@@ -31,13 +33,30 @@ class _ResearcherProfileScreenState extends ConsumerState<ResearcherProfileScree
     _loadProfile();
   }
 
+  @override
+  void didUpdateWidget(covariant ResearcherProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isEditing && widget.refreshTick >= 0 && widget.refreshTick != oldWidget.refreshTick) {
+      _loadProfile();
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _institutionController.dispose();
+    _irbController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadProfile() async {
     try {
       final res = await ApiClient.get('/api/v1/researcher/me');
       if (res.statusCode == 200) {
         final profile = json.decode(res.body);
-        final name = profile['full_name']?.toString() ?? 'Dr. Kinza';
-        final email = profile['email']?.toString() ?? 'researcher@psycopia.org';
+        final name = profile['full_name']?.toString() ?? 'Researcher';
+        final email = profile['email']?.toString() ?? '';
         if (mounted) {
           setState(() {
             _nameController.text = name;
@@ -56,7 +75,10 @@ class _ResearcherProfileScreenState extends ConsumerState<ResearcherProfileScree
         'full_name': _nameController.text.trim(),
         'email': _emailController.text.trim(),
       };
-      await ApiClient.put('/api/v1/researcher/me', body: body);
+      final res = await ApiClient.put('/api/v1/researcher/me', body: body);
+      if (res.statusCode != 200) {
+        throw ApiException.fromResponse(res);
+      }
       if (mounted) {
         setState(() {
           _isSaving = false;
@@ -64,13 +86,10 @@ class _ResearcherProfileScreenState extends ConsumerState<ResearcherProfileScree
         });
         ToastService.show(context, 'Researcher credentials updated successfully!', type: ToastType.success);
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _isEditing = false;
-        });
-        ToastService.show(context, 'Profile updated locally', type: ToastType.info);
+        setState(() => _isSaving = false);
+        ToastService.show(context, ApiClient.formatError(e), type: ToastType.error);
       }
     }
   }

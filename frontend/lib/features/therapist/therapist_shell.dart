@@ -14,14 +14,31 @@ class TherapistShell extends StatefulWidget {
 
 class _TherapistShellState extends State<TherapistShell> {
   int _currentIndex = 0;
+  int _refreshTick = 0;
+
+  void _triggerRefresh([int? index]) {
+    setState(() {
+      if (index != null) _currentIndex = index;
+      _refreshTick++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final screens = [
-      const TherapistDashboardScreen(),
-      const ClinicalAssessmentsScreen(),
-      const CaseloadProgressScreen(),
-      const TherapistProfileScreen(),
+      TherapistDashboardScreen(
+        refreshTick: _currentIndex == 0 ? _refreshTick : -1,
+        onRosterUpdated: () => setState(() => _refreshTick++),
+      ),
+      ClinicalAssessmentsScreen(
+        refreshTick: _currentIndex == 1 ? _refreshTick : -1,
+      ),
+      CaseloadProgressScreen(
+        refreshTick: _currentIndex == 2 ? _refreshTick : -1,
+      ),
+      TherapistProfileScreen(
+        refreshTick: _currentIndex == 3 ? _refreshTick : -1,
+      ),
     ];
 
     return Scaffold(
@@ -32,7 +49,7 @@ class _TherapistShellState extends State<TherapistShell> {
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.borderLight)),
+          border: const Border(top: BorderSide(color: AppColors.borderLight)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.04),
@@ -43,7 +60,7 @@ class _TherapistShellState extends State<TherapistShell> {
         ),
         child: BottomNavigationBar(
           currentIndex: _currentIndex,
-          onTap: (index) => setState(() => _currentIndex = index),
+          onTap: (index) => _triggerRefresh(index),
           type: BottomNavigationBarType.fixed,
           backgroundColor: Colors.white,
           selectedItemColor: AppColors.navy,

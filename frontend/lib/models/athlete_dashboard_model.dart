@@ -45,21 +45,4 @@ class AthleteDashboardData {
       emgActivation: json['emg_activation']?.toDouble(),
     );
   }
-
-  factory AthleteDashboardData.mock() {
-    return AthleteDashboardData(
-      id: 'ath-101',
-      name: 'Alex Morgan',
-      condition: 'ACL Reconstruction (Hamstring Autograft)',
-      recoveryWeek: 6,
-      recoveryScore: 88,
-      planAdherence: 94,
-      painRating: 2,
-      gaitSpeed: 1.38,
-      strideLength: 0.68,
-      postureAngle: 4.2,
-      heartRate: null, // Nullable until sEMG/HR hardware is active
-      emgActivation: null,
-    );
-  }
 }

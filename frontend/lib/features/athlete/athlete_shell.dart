@@ -15,23 +15,44 @@ class AthleteShell extends StatefulWidget {
 
 class _AthleteShellState extends State<AthleteShell> {
   int _currentIndex = 0;
+  int _refreshTick = 0;
+
+  void _triggerRefresh([int? switchToIndex]) {
+    setState(() {
+      if (switchToIndex != null) {
+        _currentIndex = switchToIndex;
+      }
+      _refreshTick++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final screens = [
       AthleteDashboardScreen(
-        onNavigateToPainLog: () {
-          Navigator.of(context).push(
+        refreshTick: _currentIndex == 0 ? _refreshTick : -1,
+        onNavigateToPainLog: () async {
+          await Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const PainLogScreen()),
           );
+          if (mounted) {
+            _triggerRefresh();
+          }
         },
-        onNavigateToProgress: () {
-          setState(() => _currentIndex = 2);
-        },
+        onNavigateToProgress: () => _triggerRefresh(2),
+        onNavigateToRehabPlan: () => _triggerRefresh(1),
       ),
-      const RehabPlanScreen(),
-      const RecoveryProgressScreen(),
-      const AthleteProfileScreen(),
+      RehabPlanScreen(
+        refreshTick: _currentIndex == 1 ? _refreshTick : -1,
+        onExerciseToggled: () => setState(() => _refreshTick++),
+      ),
+      RecoveryProgressScreen(
+        refreshTick: _currentIndex == 2 ? _refreshTick : -1,
+      ),
+      AthleteProfileScreen(
+        refreshTick: _currentIndex == 3 ? _refreshTick : -1,
+        onProfileSaved: () => setState(() => _refreshTick++),
+      ),
     ];
 
     return Scaffold(
@@ -42,7 +63,7 @@ class _AthleteShellState extends State<AthleteShell> {
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.borderLight)),
+          border: const Border(top: BorderSide(color: AppColors.borderLight)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.04),
@@ -53,7 +74,7 @@ class _AthleteShellState extends State<AthleteShell> {
         ),
         child: BottomNavigationBar(
           currentIndex: _currentIndex,
-          onTap: (index) => setState(() => _currentIndex = index),
+          onTap: (index) => _triggerRefresh(index),
           type: BottomNavigationBarType.fixed,
           backgroundColor: Colors.white,
           selectedItemColor: AppColors.teal,

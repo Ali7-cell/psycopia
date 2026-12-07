@@ -1,5 +1,5 @@
 """
-routers/reports.py — CSV export (streaming) + PDF report.
+routers/reports.py — Streaming CSV exports + Single-Patient & Combined Caseload PDF reports.
 """
 
 from __future__ import annotations
@@ -35,6 +35,32 @@ async def export_study_csv(
     )
 
 
+@router.get(
+    "/caseload-pdf",
+    dependencies=[Depends(require_role("therapist", "researcher"))],
+)
+async def generate_caseload_pdf_report(
+    db: PostgresDB = Depends(get_database),
+    current_user: dict = Depends(require_role("therapist", "researcher")),
+):
+    """
+    Generate a combined multi-patient PDF report covering all patients in the
+    therapist's caseload or the researcher's full study cohort.
+    """
+    service = ReportService(db)
+    therapist_id = (
+        current_user["sub"] if current_user.get("role") == "therapist" else None
+    )
+    pdf_bytes = await service.generate_caseload_pdf(therapist_id=therapist_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": "attachment; filename=psycopia_all_patients_report.pdf"
+        },
+    )
+
+
 @router.get("/sensor-csv/{athlete_id}")
 async def export_sensor_csv(
     athlete_id: str,
@@ -42,8 +68,7 @@ async def export_sensor_csv(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Stream sensor data as CSV.  Uses async generator to avoid loading
-    everything into memory — handles large datasets safely.
+    Stream raw timestamped sensor data for an athlete as CSV.
     """
     service = ReportService(db)
     return StreamingResponse(
@@ -62,8 +87,7 @@ async def generate_pdf_report(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Generate a PDF report for an athlete.
-    Handles empty dataset gracefully (no crash on zero data).
+    Generate a clinical & sensor PDF dossier for a single athlete.
     """
     service = ReportService(db)
     pdf_bytes = await service.generate_athlete_pdf(athlete_id)

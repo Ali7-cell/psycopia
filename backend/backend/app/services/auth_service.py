@@ -1,18 +1,19 @@
 """
 services/auth_service.py — Authentication business logic.
 
-Handles registration, login (with brute-force protection), refresh token
-rotation with reuse detection, and logout.
+Handles registration (with atomic athlete profile & initial pain severity),
+login (with brute-force protection), refresh token rotation with reuse detection,
+profile update, and logout.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from app.core.config import settings
-from app.core.exceptions import AuthError, DuplicateError
-from app.db.postgres import PostgresDB
+from app.core.exceptions import AuthError, DuplicateError, NotFoundError
 from app.core.security import (
     check_brute_force,
     create_access_token,
@@ -24,6 +25,7 @@ from app.core.security import (
     reset_login_attempts,
     verify_password,
 )
+from app.db.postgres import PostgresDB
 from app.models.user import TokenResponse, UserRole
 from app.repositories.invite_repo import InviteRepository
 from app.repositories.refresh_token_repo import RefreshTokenRepository
@@ -48,15 +50,17 @@ class AuthService:
         full_name: str,
         role: UserRole,
         invite_token: str | None = None,
+        phone: str | None = None,
+        sport: str | None = None,
+        age: int | None = None,
+        gender: str | None = None,
+        pain_severity: int | None = None,
+        pain_locations: str | None = None,
+        specialty: str | None = None,
+        license_number: str | None = None,
     ) -> dict:
         """
-        Register a new user.
-
-        Email uniqueness is enforced case-insensitively via the DB
-        index, but we also do a pre-check here for a cleaner error.
-
-        If invite_token is provided, the new athlete is auto-linked to
-        the inviting therapist.
+        Register a new user and atomically provision their role profile.
         """
         existing = await self.user_repo.find_by_email(email)
         if existing is not None:
@@ -65,14 +69,17 @@ class AuthService:
         user_doc = {
             "email": email.lower().strip(),
             "password_hash": hash_password(password),
-            "full_name": full_name,
+            "full_name": full_name.strip(),
             "role": role.value,
+            "phone": phone.strip() if phone else None,
+            "specialty": specialty.strip() if specialty else None,
+            "license_number": license_number.strip() if license_number else None,
         }
         created = await self.user_repo.create(user_doc)
 
-        # For athletes, always ensure an athlete profile row exists (linked to therapist if invited)
         if role == UserRole.ATHLETE:
             from app.repositories.athlete_repo import AthleteRepository
+            from app.repositories.pain_repo import PainRepository
 
             assigned_therapist_id = None
             if invite_token:
@@ -94,30 +101,40 @@ class AuthService:
                         )
 
             athlete_repo = AthleteRepository(self.db)
-            await athlete_repo.create({
-                "user_id": str(created["_id"]),
-                "recovery_week": 1,
-                "assigned_therapist_id": assigned_therapist_id,
-            })
+            clean_locations = pain_locations.strip() if pain_locations else None
+            ath_row = await athlete_repo.create(
+                {
+                    "user_id": str(created["_id"]),
+                    "age": age,
+                    "gender": gender,
+                    "sport": sport.strip() if sport else None,
+                    "recovery_week": 1,
+                    "pain_severity": pain_severity,
+                    "pain_locations": clean_locations,
+                    "assigned_therapist_id": assigned_therapist_id,
+                }
+            )
+
+            if pain_severity is not None and ath_row:
+                ath_id = str(ath_row.get("id") or ath_row.get("_id"))
+                await PainRepository(self.db).create(
+                    {
+                        "athlete_id": ath_id,
+                        "pain_level": pain_severity,
+                        "location": clean_locations or "Knee (Patellar)",
+                        "notes": "Initial onboarding severity check-in",
+                        "recorded_at": datetime.now(timezone.utc),
+                    }
+                )
 
         return created
 
     # ── Login ────────────────────────────────────────────────
 
     async def login(self, email: str, password: str) -> TokenResponse:
-        """
-        Authenticate and return access + refresh token pair.
-
-        Brute-force protection: check attempt counter BEFORE trying
-        password verification.  Same error message for wrong password,
-        unknown email, or lockout — never leaks email existence.
-        """
         email_lower = email.lower().strip()
-
-        # Check if locked out (raises 429 if so)
         check_brute_force(email_lower)
 
-        # Generic message — same for unknown email AND wrong password
         generic_error = "Invalid email or password"
 
         user = await self.user_repo.find_by_email(email_lower)
@@ -133,7 +150,6 @@ class AuthService:
             record_failed_login(email_lower)
             raise AuthError(generic_error)
 
-        # Success — reset brute-force counter
         reset_login_attempts(email_lower)
 
         user_id = str(user["_id"])
@@ -146,7 +162,6 @@ class AuthService:
         access_token = create_access_token(token_data)
         refresh_token = create_refresh_token(token_data)
 
-        # Store hashed refresh token
         refresh_hash = hash_refresh_token(refresh_token)
         expires_at = datetime.now(timezone.utc) + timedelta(
             days=settings.REFRESH_TOKEN_EXPIRE_DAYS
@@ -161,16 +176,6 @@ class AuthService:
     # ── Refresh (with rotation + reuse detection) ────────────
 
     async def refresh(self, raw_refresh_token: str) -> TokenResponse:
-        """
-        Rotate refresh token.  Three distinct outcomes:
-
-        1. Hash not found in DB → garbage/invalid token → 401, no revocation.
-        2. Hash found, is_used=False → legitimate rotation → issue new pair,
-           soft-delete old token (mark_used).
-        3. Hash found, is_used=True → replay of already-rotated token = THEFT
-           → revoke ALL tokens for this user, 401 "re-login required".
-        """
-        # Decode the JWT first to get the user_id (needed for case 3)
         payload = decode_token(raw_refresh_token)
         if payload.get("type") != "refresh":
             raise AuthError("Invalid token type")
@@ -182,11 +187,9 @@ class AuthService:
         old_hash = hash_refresh_token(raw_refresh_token)
         token_record = await self.token_repo.find_by_hash(old_hash)
 
-        # ── Case 1: hash not found → garbage token ──────────
         if token_record is None:
             raise AuthError("Invalid refresh token")
 
-        # ── Case 3: hash found but already used → THEFT ─────
         if token_record.get("is_used", False):
             logger.warning(
                 "SECURITY: Refresh token reuse detected for user %s. "
@@ -197,13 +200,10 @@ class AuthService:
             logger.warning("Revoked %d refresh tokens for user %s", revoked, user_id)
             raise AuthError("Session compromised — please re-login")
 
-        # ── Case 2: hash found, not used → legitimate rotation
-        # Verify user still exists
         user = await self.user_repo.find_by_id(user_id)
         if user is None or not user.get("is_active", True):
             raise AuthError("User account not found or inactive")
 
-        # Issue new pair
         token_data = {
             "sub": user_id,
             "email": user["email"],
@@ -213,10 +213,8 @@ class AuthService:
         new_refresh = create_refresh_token(token_data)
         new_hash = hash_refresh_token(new_refresh)
 
-        # Soft-delete old token (mark as used, link to replacement)
         await self.token_repo.mark_used(old_hash, new_hash)
 
-        # Store new token
         expires_at = datetime.now(timezone.utc) + timedelta(
             days=settings.REFRESH_TOKEN_EXPIRE_DAYS
         )
@@ -230,20 +228,24 @@ class AuthService:
     # ── Logout ───────────────────────────────────────────────
 
     async def logout(self, raw_refresh_token: str) -> None:
-        """
-        Hard-delete the refresh token from DB.
-
-        Logout is a legitimate end-of-session — no need to keep the
-        record for reuse detection.
-        """
         token_hash = hash_refresh_token(raw_refresh_token)
         await self.token_repo.delete_by_hash(token_hash)
 
-    # ── User lookup ──────────────────────────────────────────
+    # ── User lookup & update ─────────────────────────────────
 
     async def get_user_by_id(self, user_id: str) -> dict:
-        """Fetch a user by ID. Raises NotFoundError if missing."""
         user = await self.user_repo.find_by_id(user_id)
         if user is None:
             raise NotFoundError("User not found")
         return user
+
+    async def update_user_profile(self, user_id: str, update_data: dict) -> dict:
+        clean: dict[str, Optional[str]] = {}
+        for key in ("full_name", "email", "phone", "specialty", "license_number"):
+            if key in update_data and update_data[key] is not None:
+                val = str(update_data[key]).strip()
+                if val or key in ("phone", "specialty", "license_number"):
+                    clean[key] = val
+        if not clean:
+            return await self.get_user_by_id(user_id)
+        return await self.user_repo.update(user_id, clean)

@@ -34,6 +34,14 @@ class UserCreate(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=200)
     role: UserRole
     invite_token: Optional[str] = None
+    phone: Optional[str] = None
+    sport: Optional[str] = None
+    age: Optional[int] = Field(default=None, ge=10, le=100)
+    gender: Optional[str] = Field(default=None, pattern="^(male|female|other)$")
+    pain_severity: Optional[int] = Field(default=None, ge=0, le=10)
+    pain_locations: Optional[str] = None
+    specialty: Optional[str] = None
+    license_number: Optional[str] = None
 
     @field_validator("password")
     @classmethod
@@ -55,14 +63,27 @@ class UserCreate(BaseModel):
         return v
 
 
+class UserUpdate(BaseModel):
+    """Partial update schema for authenticated user profile."""
+
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = None
+    specialty: Optional[str] = None
+    license_number: Optional[str] = None
+
+
 class UserDocument(BaseModel):
-    """Internal representation of a user document in MongoDB."""
+    """Internal representation of a user record."""
 
     id: PyObjectId = Field(alias="_id")
     email: str
     password_hash: str
     full_name: str
     role: UserRole
+    phone: Optional[str] = None
+    specialty: Optional[str] = None
+    license_number: Optional[str] = None
     is_active: bool = True
     created_at: datetime
     updated_at: datetime
@@ -77,6 +98,9 @@ class UserPublic(BaseModel):
     email: str
     full_name: str
     role: UserRole
+    phone: Optional[str] = None
+    specialty: Optional[str] = None
+    license_number: Optional[str] = None
     is_active: bool
     created_at: datetime
 
@@ -108,11 +132,10 @@ class RefreshRequest(BaseModel):
 
 class RefreshTokenDocument(BaseModel):
     """
-    Stored in `refresh_tokens` collection.
+    Stored in `refresh_tokens` table.
 
     Old tokens are soft-deleted (is_used=True) on rotation, NOT hard-deleted,
     so we can detect replay of already-rotated tokens as a theft signal.
-    TTL index on expires_at auto-cleans records after natural expiry.
     """
 
     id: PyObjectId = Field(alias="_id")

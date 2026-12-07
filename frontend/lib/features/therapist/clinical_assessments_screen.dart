@@ -6,7 +6,9 @@ import '../../core/toast_service.dart';
 import '../../models/assessment_model.dart';
 
 class ClinicalAssessmentsScreen extends StatefulWidget {
-  const ClinicalAssessmentsScreen({super.key});
+  final int refreshTick;
+
+  const ClinicalAssessmentsScreen({super.key, this.refreshTick = 0});
 
   @override
   State<ClinicalAssessmentsScreen> createState() => _ClinicalAssessmentsScreenState();
@@ -29,6 +31,21 @@ class _ClinicalAssessmentsScreenState extends State<ClinicalAssessmentsScreen> {
     super.initState();
     _instruments = AssessmentInstrumentModel.getDefaultList();
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant ClinicalAssessmentsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick >= 0 && widget.refreshTick != oldWidget.refreshTick) {
+      _loadData();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scoreController.dispose();
+    _notesController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadData() async {

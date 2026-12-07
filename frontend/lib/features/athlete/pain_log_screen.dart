@@ -12,7 +12,8 @@ class PainLogScreen extends StatefulWidget {
 }
 
 class _PainLogScreenState extends State<PainLogScreen> {
-  double _painLevel = 6.0;
+  String _athleteId = '';
+  double _painLevel = 4.0;
   final Set<String> _selectedRegions = {'Knee (Patellar)'};
   final _notesController = TextEditingController();
   bool _isSubmitting = false;
@@ -27,16 +28,65 @@ class _PainLogScreenState extends State<PainLogScreen> {
     'Ankle',
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentPainSnapshot();
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCurrentPainSnapshot() async {
+    try {
+      final profileRes = await ApiClient.get('/api/v1/athletes/me');
+      if (profileRes.statusCode == 200) {
+        final profile = json.decode(profileRes.body) as Map<String, dynamic>;
+        final id = (profile['id'] ?? profile['_id'] ?? '').toString();
+        final sev = profile['pain_severity'];
+        final loc = (profile['pain_locations'] ?? '').toString();
+        if (mounted) {
+          setState(() {
+            _athleteId = id;
+            if (sev is num) {
+              _painLevel = sev.toDouble().clamp(0.0, 10.0);
+            }
+            final parsed = loc
+                .split(',')
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toSet();
+            if (parsed.isNotEmpty) {
+              _selectedRegions
+                ..clear()
+                ..addAll(parsed);
+            }
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _submitPainLog() async {
+    if (_selectedRegions.isEmpty) {
+      ToastService.show(context, 'Select at least one affected body region.', type: ToastType.error);
+      return;
+    }
     setState(() => _isSubmitting = true);
 
     try {
-      final profileRes = await ApiClient.get('/api/v1/athletes/me');
-      if (profileRes.statusCode != 200) {
-        throw ApiException.fromResponse(profileRes);
+      String athleteId = _athleteId;
+      if (athleteId.isEmpty) {
+        final profileRes = await ApiClient.get('/api/v1/athletes/me');
+        if (profileRes.statusCode != 200) {
+          throw ApiException.fromResponse(profileRes);
+        }
+        final profile = json.decode(profileRes.body);
+        athleteId = profile['id']?.toString() ?? profile['_id']?.toString() ?? '';
       }
-      final profile = json.decode(profileRes.body);
-      final athleteId = profile['id']?.toString() ?? profile['_id']?.toString() ?? '';
       if (athleteId.isEmpty) {
         throw ApiException(404, 'Athlete profile not found.');
       }
@@ -57,10 +107,10 @@ class _PainLogScreenState extends State<PainLogScreen> {
         setState(() => _isSubmitting = false);
         ToastService.show(
           context,
-          'Daily pain check-in saved successfully!',
+          'Pain severity & affected regions synced to your profile!',
           type: ToastType.success,
         );
-        Navigator.of(context).pop();
+        Navigator.of(context).pop(true);
       }
     } catch (e) {
       if (mounted) {
@@ -75,6 +125,7 @@ class _PainLogScreenState extends State<PainLogScreen> {
   }
 
   String get _painCategoryLabel {
+    if (_painLevel == 0) return 'Pain-Free';
     if (_painLevel <= 3) return 'Mild';
     if (_painLevel <= 6) return 'Moderate';
     if (_painLevel <= 8) return 'Severe';
@@ -91,7 +142,6 @@ class _PainLogScreenState extends State<PainLogScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Header Row with Back Button
               Row(
                 children: [
                   GestureDetector(
@@ -111,37 +161,37 @@ class _PainLogScreenState extends State<PainLogScreen> {
                     ),
                   ),
                   const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Log Pain / Check-in',
-                        style: TextStyle(
-                          color: Color(0xFF072436),
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          height: 1.1,
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Log Pain / Check-in',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Color(0xFF072436),
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            height: 1.1,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Daily Recovery Self-Assessment',
-                        style: TextStyle(
-                          color: Color(0xFF64748B),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
+                        SizedBox(height: 2),
+                        Text(
+                          'Daily Recovery Self-Assessment',
+                          style: TextStyle(
+                            color: Color(0xFF64748B),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
 
               const SizedBox(height: 20),
 
-
-
-              // Pain Rating Scale Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -156,12 +206,14 @@ class _PainLogScreenState extends State<PainLogScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Pain Rating Scale',
-                          style: TextStyle(
-                            color: Color(0xFF072436),
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                        const Flexible(
+                          child: Text(
+                            'Pain Rating Scale',
+                            style: TextStyle(
+                              color: Color(0xFF072436),
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         Container(
@@ -182,8 +234,6 @@ class _PainLogScreenState extends State<PainLogScreen> {
                       ],
                     ),
                     const SizedBox(height: 20),
-
-                    // Slider
                     SliderTheme(
                       data: SliderThemeData(
                         activeTrackColor: const Color(0xFF0D9488),
@@ -201,10 +251,7 @@ class _PainLogScreenState extends State<PainLogScreen> {
                         onChanged: (val) => setState(() => _painLevel = val),
                       ),
                     ),
-
                     const SizedBox(height: 8),
-
-                    // Labels below slider
                     const Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -228,7 +275,6 @@ class _PainLogScreenState extends State<PainLogScreen> {
 
               const SizedBox(height: 18),
 
-              // Affected Body Regions Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -257,7 +303,6 @@ class _PainLogScreenState extends State<PainLogScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-
                     Wrap(
                       spacing: 8,
                       runSpacing: 10,
@@ -307,7 +352,6 @@ class _PainLogScreenState extends State<PainLogScreen> {
 
               const SizedBox(height: 18),
 
-              // Activity & Notes Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -358,7 +402,6 @@ class _PainLogScreenState extends State<PainLogScreen> {
 
               const SizedBox(height: 24),
 
-              // Save Daily Pain Check-in Button
               SizedBox(
                 width: double.infinity,
                 height: 54,

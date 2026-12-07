@@ -20,6 +20,11 @@ _UPDATABLE_COLS = {
     "session_date",
     "completed",
     "notes",
+    "plan_title",
+    "diet_notes",
+    "prescribed_by_therapist",
+    "therapist_id",
+    "acknowledged_by_athlete",
     "auto_generated",
     "is_adaptive",
     "study_group",
@@ -32,14 +37,20 @@ class ExerciseRepository:
 
     async def create(self, data: dict) -> dict:
         aid = validate_uuid(data["athlete_id"], "athlete ID")
+        tid = (
+            validate_uuid(data["therapist_id"], "therapist ID")
+            if data.get("therapist_id")
+            else None
+        )
         try:
             row = await self.db.fetch_one(
                 """
                 INSERT INTO exercise_logs (
                     athlete_id, exercises, session_date, completed, notes,
-                    auto_generated, is_adaptive, study_group
+                    plan_title, diet_notes, prescribed_by_therapist, therapist_id,
+                    acknowledged_by_athlete, auto_generated, is_adaptive, study_group
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
                 (
@@ -48,6 +59,11 @@ class ExerciseRepository:
                     data.get("session_date", datetime.now(timezone.utc)),
                     data.get("completed", False),
                     data.get("notes"),
+                    data.get("plan_title"),
+                    data.get("diet_notes"),
+                    data.get("prescribed_by_therapist", False),
+                    tid,
+                    data.get("acknowledged_by_athlete", False),
                     data.get("auto_generated", False),
                     data.get("is_adaptive", False),
                     data.get("study_group"),
@@ -78,7 +94,7 @@ class ExerciseRepository:
                 """
                 SELECT * FROM exercise_logs
                 WHERE athlete_id = %s
-                ORDER BY session_date DESC
+                ORDER BY prescribed_by_therapist DESC, session_date DESC
                 LIMIT %s
                 """,
                 (aid, limit),
@@ -92,6 +108,8 @@ class ExerciseRepository:
         fields = {k: v for k, v in update_data.items() if k in _UPDATABLE_COLS}
         if "exercises" in fields:
             fields["exercises"] = Jsonb(fields["exercises"])
+        if "therapist_id" in fields and fields["therapist_id"] is not None:
+            fields["therapist_id"] = validate_uuid(fields["therapist_id"], "therapist ID")
         if not fields:
             existing = await self.find_by_id(exercise_id)
             if existing is None:
@@ -119,14 +137,25 @@ class ExerciseRepository:
     async def count_completed_since(
         self, athlete_id: str, since: datetime
     ) -> int:
-        """Count completed sessions since a given date (for missed-session alerts)."""
+        """Count completed sessions (or sessions with >=1 completed exercise) since date."""
         aid = validate_uuid(athlete_id, "athlete ID")
         try:
             row = await self.db.fetch_one(
                 """
                 SELECT COUNT(*) AS cnt
-                FROM exercise_logs
-                WHERE athlete_id = %s AND completed = TRUE AND session_date >= %s
+                FROM exercise_logs e
+                WHERE e.athlete_id = %s
+                  AND e.updated_at >= %s
+                  AND (
+                    e.completed = TRUE
+                    OR EXISTS (
+                        SELECT 1
+                        FROM jsonb_array_elements(
+                            CASE WHEN jsonb_typeof(e.exercises) = 'array' THEN e.exercises ELSE '[]'::jsonb END
+                        ) elem
+                        WHERE (elem->>'completed')::boolean = TRUE
+                    )
+                  )
                 """,
                 (aid, since),
             )

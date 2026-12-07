@@ -80,64 +80,59 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Register a new user and persist optional role profile fields.
+  /// Register a new user and atomically persist role profile & onboarding severity fields.
   Future<void> register({
     required String email,
     required String password,
     required String fullName,
     required String role,
     String? inviteToken,
+    String? phone,
     String? sport,
+    int? age,
+    int? painSeverity,
+    String? painLocations,
     String? licenseNumber,
     String? specialty,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
 
     try {
-      final body = {
+      final body = <String, dynamic>{
         'email': email,
         'password': password,
         'full_name': fullName,
         'role': role,
       };
-      if (inviteToken != null) {
-        body['invite_token'] = inviteToken;
+      if (inviteToken != null && inviteToken.trim().isNotEmpty) {
+        body['invite_token'] = inviteToken.trim();
+      }
+      if (phone != null && phone.trim().isNotEmpty) {
+        body['phone'] = phone.trim();
+      }
+      if (sport != null && sport.trim().isNotEmpty) {
+        body['sport'] = sport.trim();
+      }
+      if (age != null) {
+        body['age'] = age;
+      }
+      if (painSeverity != null) {
+        body['pain_severity'] = painSeverity;
+      }
+      if (painLocations != null && painLocations.trim().isNotEmpty) {
+        body['pain_locations'] = painLocations.trim();
+      }
+      if (licenseNumber != null && licenseNumber.trim().isNotEmpty) {
+        body['license_number'] = licenseNumber.trim();
+      }
+      if (specialty != null && specialty.trim().isNotEmpty) {
+        body['specialty'] = specialty.trim();
       }
 
       final response = await ApiClient.post('/api/v1/auth/register', body: body);
 
       if (response.statusCode == 201) {
-        // Auto-login after registration
         await login(email: email, password: password);
-
-        // Best-effort save of optional signup profile fields
-        if (state.isAuthenticated) {
-          try {
-            if (role == 'athlete' && sport != null && sport.trim().isNotEmpty) {
-              final meRes = await ApiClient.get('/api/v1/athletes/me');
-              if (meRes.statusCode == 200) {
-                final me = json.decode(meRes.body);
-                final athId = (me['id'] ?? me['_id'] ?? '').toString();
-                if (athId.isNotEmpty) {
-                  await ApiClient.put('/api/v1/athletes/$athId', body: {
-                    'sport': sport.trim(),
-                  });
-                }
-              }
-            } else if (role == 'therapist' &&
-                ((licenseNumber != null && licenseNumber.trim().isNotEmpty) ||
-                    (specialty != null && specialty.trim().isNotEmpty))) {
-              await ApiClient.put('/api/v1/therapist/me', body: {
-                if (licenseNumber != null && licenseNumber.trim().isNotEmpty)
-                  'license_number': licenseNumber.trim(),
-                if (specialty != null && specialty.trim().isNotEmpty)
-                  'specialty': specialty.trim(),
-              });
-            }
-          } catch (_) {
-            // Non-blocking: account is already created and signed in
-          }
-        }
       } else {
         final err = ApiException.fromResponse(response);
         state = state.copyWith(isLoading: false, error: err.message);
@@ -191,14 +186,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final refreshToken = await ApiClient.getRefreshToken();
       if (refreshToken != null) {
-        // Best-effort server-side logout
         await ApiClient.post('/api/v1/auth/logout', body: {
           'refresh_token': refreshToken,
         });
       }
-    } catch (_) {
-      // Server logout is best-effort
-    }
+    } catch (_) {}
 
     await ApiClient.clearTokens();
     state = const AuthState(isAuthenticated: false, isLoading: false);

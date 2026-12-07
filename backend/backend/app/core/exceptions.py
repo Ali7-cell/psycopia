@@ -43,6 +43,11 @@ class InvalidObjectIdError(AppError):
         super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)
 
 
+class ValidationError(AppError):
+    def __init__(self, detail: str = "Invalid request parameters"):
+        super().__init__(detail=detail, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 class AuthError(AppError):
     def __init__(self, detail: str = "Authentication failed"):
         super().__init__(detail=detail, status_code=status.HTTP_401_UNAUTHORIZED)

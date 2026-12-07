@@ -1,5 +1,6 @@
 """
 services/researcher_service.py — Researcher dashboard analytics & self-profile management.
+Computes live sensor, pain, and item-level adherence metrics across all enrolled athletes.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ class ResearcherService:
         self.user_repo = UserRepository(db)
 
     async def get_dashboard_metrics(self) -> dict:
-        """Compute aggregate RCT study metrics and group comparisons from Neon Postgres."""
+        """Compute aggregate RCT study metrics, cohort telemetry, and group comparisons."""
         athletes = await self.athlete_repo.find_all(limit=1000)
         total_athletes = len(athletes)
 
@@ -36,82 +37,74 @@ class ResearcherService:
         ]
 
         avg_recovery_week = (
-            sum(a.get("recovery_week", 1) for a in athletes) / total_athletes
+            sum(int(a.get("recovery_week") or 1) for a in athletes) / total_athletes
+            if total_athletes > 0
+            else 0.0
+        )
+        overall_adherence = (
+            sum(float(a.get("adherence_percent") or 0.0) for a in athletes) / total_athletes
+            if total_athletes > 0
+            else 0.0
+        )
+        overall_progress = (
+            sum(float(a.get("progress_percent") or 0.0) for a in athletes) / total_athletes
             if total_athletes > 0
             else 0.0
         )
 
-        # Aggregate real group metrics via SQL
-        group_rows = await self.db.fetch_all(
+        # Cohort-wide sensor & pain summary (across ALL athletes, including unassigned)
+        cohort_row = await self.db.fetch_one(
             """
             SELECT
-                a.study_group,
-                COUNT(DISTINCT a.id) AS athlete_count,
-                COALESCE(AVG(ex_stats.adh), 0.0) AS avg_adherence,
-                COALESCE(AVG(s_stats.avg_gs), 0.0) AS avg_gait_speed,
-                COALESCE(AVG(s_stats.avg_sl), 0.0) AS avg_stride_length,
-                COALESCE(AVG(p_stats.avg_pain), 0.0) AS avg_pain_level
-            FROM athletes a
-            LEFT JOIN LATERAL (
-                SELECT (COUNT(*) FILTER (WHERE completed)::float / NULLIF(COUNT(*), 0)) * 100.0 AS adh
-                FROM exercise_logs e WHERE e.athlete_id = a.id
-            ) ex_stats ON TRUE
-            LEFT JOIN LATERAL (
-                SELECT AVG(gs) AS avg_gs, AVG(sl) AS avg_sl
-                FROM sensor_data s WHERE s.athlete_id = a.id
-            ) s_stats ON TRUE
-            LEFT JOIN LATERAL (
-                SELECT AVG(pain_level) AS avg_pain
-                FROM pain_logs p WHERE p.athlete_id = a.id
-            ) p_stats ON TRUE
-            WHERE a.study_group IN ('intervention', 'control')
-            GROUP BY a.study_group
+                (SELECT COUNT(*) FROM sensor_data) AS total_sensor_packets,
+                COALESCE((SELECT AVG(gs) FROM sensor_data), 0.0) AS cohort_avg_gs,
+                COALESCE((SELECT MAX(gs) FROM sensor_data), 0.0) AS cohort_max_gs,
+                COALESCE((SELECT AVG(sl) FROM sensor_data), 0.0) AS cohort_avg_sl,
+                COALESCE((SELECT AVG(pa) FROM sensor_data), 0.0) AS cohort_avg_pa,
+                COALESCE((SELECT AVG(pain_level) FROM pain_logs), 0.0) AS cohort_avg_pain
             """
-        )
-        by_group = {r["study_group"]: r for r in group_rows}
+        ) or {}
 
-        def _format_group(name: str, fallback_count: int) -> dict:
-            r = by_group.get(name)
-            if not r:
+        def _compute_arm_stats(arm_athletes: list[dict], arm_name: str) -> dict:
+            cnt = len(arm_athletes)
+            if cnt == 0:
                 return {
-                    "count": fallback_count,
+                    "count": 0,
                     "avg_adherence": 0.0,
                     "avg_gait_speed": 0.0,
                     "avg_pain_level": 0.0,
                     "avg_stride_length": 0.0,
+                    "avg_posture_angle": 0.0,
+                    "avg_progress": 0.0,
                 }
+            avg_adh = sum(float(a.get("adherence_percent") or 0.0) for a in arm_athletes) / cnt
+            avg_prog = sum(float(a.get("progress_percent") or 0.0) for a in arm_athletes) / cnt
+            gs_vals = [float(a["latest_gs"]) for a in arm_athletes if a.get("latest_gs") is not None]
+            sl_vals = [float(a["latest_sl"]) for a in arm_athletes if a.get("latest_sl") is not None]
+            pa_vals = [float(a["latest_pa"]) for a in arm_athletes if a.get("latest_pa") is not None]
+            pain_vals = [float(a["pain_severity"]) for a in arm_athletes if a.get("pain_severity") is not None]
             return {
-                "count": int(r["athlete_count"]),
-                "avg_adherence": round(float(r["avg_adherence"] or 0.0), 1),
-                "avg_gait_speed": round(float(r["avg_gait_speed"] or 0.0), 2),
-                "avg_pain_level": round(float(r["avg_pain_level"] or 0.0), 1),
-                "avg_stride_length": round(float(r["avg_stride_length"] or 0.0), 2),
+                "count": cnt,
+                "avg_adherence": round(avg_adh, 1),
+                "avg_gait_speed": round(sum(gs_vals) / len(gs_vals), 2) if gs_vals else 0.0,
+                "avg_pain_level": round(sum(pain_vals) / len(pain_vals), 1) if pain_vals else 0.0,
+                "avg_stride_length": round(sum(sl_vals) / len(sl_vals), 2) if sl_vals else 0.0,
+                "avg_posture_angle": round(sum(pa_vals) / len(pa_vals), 1) if pa_vals else 0.0,
+                "avg_progress": round(avg_prog, 1),
             }
 
-        intervention_stats = _format_group("intervention", len(intervention_athletes))
-        control_stats = _format_group("control", len(control_athletes))
+        intervention_stats = _compute_arm_stats(intervention_athletes, "intervention")
+        control_stats = _compute_arm_stats(control_athletes, "control")
 
-        assigned_total = len(intervention_athletes) + len(control_athletes)
-        all_adh = (
-            (
-                intervention_stats["avg_adherence"] * len(intervention_athletes)
-                + control_stats["avg_adherence"] * len(control_athletes)
-            )
-            / assigned_total
-            if assigned_total > 0
-            else 0.0
-        )
-
-        # Weekly trend comparisons from real sensor_data & pain_logs grouped by athlete recovery_week
+        # Weekly trend comparisons from real sensor_data & pain_logs
         gait_rows = await self.db.fetch_all(
             """
             SELECT
                 a.recovery_week AS week_num,
-                COALESCE(AVG(s.gs) FILTER (WHERE a.study_group = 'intervention'), 0.0) AS intervention,
+                COALESCE(AVG(s.gs) FILTER (WHERE a.study_group = 'intervention'), AVG(s.gs), 0.0) AS intervention,
                 COALESCE(AVG(s.gs) FILTER (WHERE a.study_group = 'control'), 0.0) AS control
             FROM athletes a
             JOIN sensor_data s ON s.athlete_id = a.id
-            WHERE a.study_group IN ('intervention', 'control')
             GROUP BY a.recovery_week
             ORDER BY a.recovery_week ASC
             LIMIT 12
@@ -121,11 +114,10 @@ class ResearcherService:
             """
             SELECT
                 a.recovery_week AS week_num,
-                COALESCE(AVG(p.pain_level) FILTER (WHERE a.study_group = 'intervention'), 0.0) AS intervention,
+                COALESCE(AVG(p.pain_level) FILTER (WHERE a.study_group = 'intervention'), AVG(p.pain_level), 0.0) AS intervention,
                 COALESCE(AVG(p.pain_level) FILTER (WHERE a.study_group = 'control'), 0.0) AS control
             FROM athletes a
             JOIN pain_logs p ON p.athlete_id = a.id
-            WHERE a.study_group IN ('intervention', 'control')
             GROUP BY a.recovery_week
             ORDER BY a.recovery_week ASC
             LIMIT 12
@@ -137,8 +129,17 @@ class ResearcherService:
             "intervention_count": len(intervention_athletes),
             "control_count": len(control_athletes),
             "unassigned_count": len(unassigned_athletes),
-            "average_adherence": round(all_adh, 1),
+            "average_adherence": round(overall_adherence, 1),
+            "average_progress": round(overall_progress, 1),
             "average_recovery_week": round(avg_recovery_week, 1),
+            "cohort_telemetry": {
+                "total_sensor_packets": int(cohort_row.get("total_sensor_packets") or 0),
+                "avg_gait_speed": round(float(cohort_row.get("cohort_avg_gs") or 0.0), 2),
+                "max_gait_speed": round(float(cohort_row.get("cohort_max_gs") or 0.0), 2),
+                "avg_stride_length": round(float(cohort_row.get("cohort_avg_sl") or 0.0), 2),
+                "avg_posture_angle": round(float(cohort_row.get("cohort_avg_pa") or 0.0), 1),
+                "avg_pain_level": round(float(cohort_row.get("cohort_avg_pain") or 0.0), 1),
+            },
             "group_comparisons": {
                 "intervention": intervention_stats,
                 "control": control_stats,
@@ -146,16 +147,16 @@ class ResearcherService:
             "gait_trend_comparison": [
                 {
                     "week": f"W{r['week_num']}",
-                    "intervention": round(float(r["intervention"]), 2),
-                    "control": round(float(r["control"]), 2),
+                    "intervention": round(float(r["intervention"] or 0.0), 2),
+                    "control": round(float(r["control"] or 0.0), 2),
                 }
                 for r in gait_rows
             ],
             "pain_trend_comparison": [
                 {
                     "week": f"W{r['week_num']}",
-                    "intervention": round(float(r["intervention"]), 1),
-                    "control": round(float(r["control"]), 1),
+                    "intervention": round(float(r["intervention"] or 0.0), 1),
+                    "control": round(float(r["control"] or 0.0), 1),
                 }
                 for r in pain_rows
             ],

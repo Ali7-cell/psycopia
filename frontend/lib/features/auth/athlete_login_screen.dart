@@ -25,6 +25,20 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
   final _passwordController = TextEditingController();
   final _nameController = TextEditingController();
   final _sportController = TextEditingController();
+  final _ageController = TextEditingController();
+  final _phoneController = TextEditingController();
+
+  double _initialPainSeverity = 4.0;
+  final Set<String> _selectedPainRegions = {'Knee (Patellar)'};
+  static const List<String> _painRegionOptions = [
+    'Knee (Patellar)',
+    'Knee (Lateral)',
+    'Knee (Medial)',
+    'Hamstring',
+    'Quadriceps',
+    'Calf',
+    'Ankle',
+  ];
 
   bool _isSubmitting = false;
 
@@ -42,6 +56,8 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
     _passwordController.dispose();
     _nameController.dispose();
     _sportController.dispose();
+    _ageController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -54,13 +70,22 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
 
     try {
       if (_isSignUp) {
+        final parsedAge = int.tryParse(_ageController.text.trim());
         await auth.register(
           email: _emailController.text.trim(),
           password: _passwordController.text,
           fullName: _nameController.text.trim(),
           role: 'athlete',
           inviteToken: widget.inviteToken,
-          sport: _sportController.text.trim(),
+          phone: _phoneController.text.trim(),
+          sport: _sportController.text.trim().isEmpty
+              ? 'ACL Rehabilitation'
+              : _sportController.text.trim(),
+          age: parsedAge,
+          painSeverity: _initialPainSeverity.round(),
+          painLocations: _selectedPainRegions.isEmpty
+              ? 'Knee (Patellar)'
+              : _selectedPainRegions.join(', '),
         );
       } else {
         await auth.login(
@@ -74,7 +99,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
         if (authState.isAuthenticated) {
           ToastService.show(
             context,
-            _isSignUp ? 'Account created successfully!' : 'Signed in successfully!',
+            _isSignUp ? 'Athlete profile created & signed in!' : 'Signed in successfully!',
             type: ToastType.success,
           );
           context.go('/athlete');
@@ -89,6 +114,33 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  InputDecoration _inputDecoration({
+    required String hint,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      prefixIcon: Icon(icon, color: const Color(0xFF64748B), size: 20),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: const Color(0xFFEBF3F9),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF2C849B)),
+      ),
+    );
   }
 
   @override
@@ -109,7 +161,6 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        // Back to Role Selection Pill Button
                         InkWell(
                           onTap: () => context.go('/'),
                           borderRadius: BorderRadius.circular(20),
@@ -128,6 +179,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                               ],
                             ),
                             child: const Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.arrow_back_rounded, size: 16, color: Color(0xFF072436)),
                                 SizedBox(width: 6),
@@ -143,8 +195,6 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                             ),
                           ),
                         ),
-
-                        // Athlete Portal Cyan Badge
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
@@ -152,6 +202,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
                                 width: 7,
@@ -161,8 +212,8 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                                   shape: BoxShape.circle,
                                 ),
                               ),
-                              SizedBox(width: 6),
-                              Text(
+                              const SizedBox(width: 6),
+                              const Text(
                                 'Athlete Portal',
                                 style: TextStyle(
                                   color: Color(0xFF2C849B),
@@ -178,7 +229,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
 
                     const SizedBox(height: 24),
 
-                    // Top Avatar (Athlete avatar with sparkle badge)
+                    // Top Avatar
                     Center(
                       child: Stack(
                         clipBehavior: Clip.none,
@@ -233,6 +284,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                     // Title & Subtitle
                     Text(
                       _isSignUp ? 'Create Athlete Account' : 'Welcome Back, Athlete!',
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Color(0xFF072436),
                         fontSize: 26,
@@ -243,8 +295,8 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                     const SizedBox(height: 8),
                     Text(
                       _isSignUp
-                          ? 'Register to access telemetry tracking & PT routines.'
-                          : 'Log in to access your mental performance logs &\ntherapist sessions.',
+                          ? 'Create your clinical profile, baseline pain severity & BLE routine.'
+                          : 'Log in to access your sensor telemetry &\nphysiotherapist rehab plan.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Color(0xFF64748B),
@@ -255,7 +307,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
 
                     const SizedBox(height: 24),
 
-                    // Segmented Tab Switcher (Picture 2)
+                    // Segmented Tab Switcher
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
@@ -333,10 +385,9 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                     const SizedBox(height: 24),
 
                     if (_isSignUp) ...[
-                      // Full Name Field
-                      Align(
+                      const Align(
                         alignment: Alignment.centerLeft,
-                        child: const Text(
+                        child: Text(
                           'Full Name',
                           style: TextStyle(
                             color: Color(0xFF072436),
@@ -348,34 +399,80 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                       const SizedBox(height: 6),
                       TextFormField(
                         controller: _nameController,
-                        validator: (v) => v == null || v.isEmpty ? 'Please enter full name' : null,
-                        decoration: InputDecoration(
-                          hintText: 'Alex Morgan',
-                          prefixIcon: const Icon(Icons.person_outline_rounded, color: Color(0xFF64748B), size: 20),
-                          filled: true,
-                          fillColor: const Color(0xFFEBF3F9),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: Color(0xFF2C849B)),
-                          ),
-                        ),
+                        validator: (v) => v == null || v.trim().isEmpty ? 'Please enter full name' : null,
+                        decoration: _inputDecoration(hint: 'Ali Liaqat', icon: Icons.person_outline_rounded),
                       ),
                       const SizedBox(height: 16),
 
-                      // Sport Field
-                      Align(
+                      // Primary Sport & Age Row
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Primary Sport / Condition',
+                                  style: TextStyle(
+                                    color: Color(0xFF072436),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                TextFormField(
+                                  controller: _sportController,
+                                  validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                                  decoration: _inputDecoration(
+                                    hint: 'Track / ACL Rehab',
+                                    icon: Icons.sports_rounded,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Age (Years)',
+                                  style: TextStyle(
+                                    color: Color(0xFF072436),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                TextFormField(
+                                  controller: _ageController,
+                                  keyboardType: TextInputType.number,
+                                  validator: (v) {
+                                    if (v == null || v.trim().isEmpty) return 'Enter age';
+                                    final n = int.tryParse(v.trim());
+                                    if (n == null || n < 10 || n > 100) return '10–100';
+                                    return null;
+                                  },
+                                  decoration: _inputDecoration(
+                                    hint: '22',
+                                    icon: Icons.cake_outlined,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      const Align(
                         alignment: Alignment.centerLeft,
-                        child: const Text(
-                          'Primary Sport',
+                        child: Text(
+                          'Phone Number (Optional)',
                           style: TextStyle(
                             color: Color(0xFF072436),
                             fontSize: 13,
@@ -385,34 +482,124 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                       ),
                       const SizedBox(height: 6),
                       TextFormField(
-                        controller: _sportController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. Track & Field',
-                          prefixIcon: const Icon(Icons.sports_rounded, color: Color(0xFF64748B), size: 20),
-                          filled: true,
-                          fillColor: const Color(0xFFEBF3F9),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: Color(0xFF2C849B)),
-                          ),
+                        controller: _phoneController,
+                        keyboardType: TextInputType.phone,
+                        decoration: _inputDecoration(
+                          hint: '+92 300 1234567',
+                          icon: Icons.phone_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Baseline Pain Severity & Affected Area Card
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFD0E1F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Flexible(
+                                  child: Text(
+                                    'Current Pain Severity',
+                                    style: TextStyle(
+                                      color: Color(0xFF072436),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF08A),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Text(
+                                    '${_initialPainSeverity.round()}/10',
+                                    style: const TextStyle(
+                                      color: Color(0xFF854D0E),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SliderTheme(
+                              data: SliderThemeData(
+                                activeTrackColor: const Color(0xFF2C849B),
+                                inactiveTrackColor: const Color(0xFFE2E8F0),
+                                thumbColor: const Color(0xFF2C849B),
+                                trackHeight: 6,
+                              ),
+                              child: Slider(
+                                value: _initialPainSeverity,
+                                min: 0,
+                                max: 10,
+                                divisions: 10,
+                                onChanged: (val) => setState(() => _initialPainSeverity = val),
+                              ),
+                            ),
+                            const Text(
+                              'Where do you feel pain / discomfort?',
+                              style: TextStyle(
+                                color: Color(0xFF475569),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: _painRegionOptions.map((region) {
+                                final selected = _selectedPainRegions.contains(region);
+                                return GestureDetector(
+                                  onTap: () {
+                                    setState(() {
+                                      if (selected && _selectedPainRegions.length > 1) {
+                                        _selectedPainRegions.remove(region);
+                                      } else {
+                                        _selectedPainRegions.add(region);
+                                      }
+                                    });
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: selected ? const Color(0xFF2C849B) : const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Text(
+                                      region,
+                                      style: TextStyle(
+                                        color: selected ? Colors.white : const Color(0xFF334155),
+                                        fontSize: 11.5,
+                                        fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 16),
                     ],
 
                     // Email Address Field
-                    Align(
+                    const Align(
                       alignment: Alignment.centerLeft,
-                      child: const Text(
+                      child: Text(
                         'Email Address',
                         style: TextStyle(
                           color: Color(0xFF072436),
@@ -427,24 +614,9 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                       keyboardType: TextInputType.emailAddress,
                       validator: (v) => v == null || !v.contains('@') ? 'Enter a valid email address' : null,
                       style: const TextStyle(color: Color(0xFF072436), fontSize: 14.5),
-                      decoration: InputDecoration(
-                        hintText: 'aliliaqat22731279@gmail.com',
-                        prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF64748B), size: 20),
-                        filled: true,
-                        fillColor: const Color(0xFFEBF3F9),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFF2C849B)),
-                        ),
+                      decoration: _inputDecoration(
+                        hint: 'athlete@example.com',
+                        icon: Icons.email_outlined,
                       ),
                     ),
 
@@ -465,7 +637,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                         if (!_isSignUp)
                           GestureDetector(
                             onTap: () {
-                              ToastService.show(context, 'Password reset link sent to your email.');
+                              ToastService.show(context, 'Contact your clinic administrator to reset password.');
                             },
                             child: const Text(
                               'Forgot password?',
@@ -497,9 +669,9 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                         return null;
                       },
                       style: const TextStyle(color: Color(0xFF072436), fontSize: 14.5),
-                      decoration: InputDecoration(
-                        hintText: '••••••••',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded, color: Color(0xFF64748B), size: 20),
+                      decoration: _inputDecoration(
+                        hint: '••••••••',
+                        icon: Icons.lock_outline_rounded,
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
@@ -508,27 +680,11 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                           ),
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),
-                        filled: true,
-                        fillColor: const Color(0xFFEBF3F9),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFFD0E1F0)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFF2C849B)),
-                        ),
                       ),
                     ),
 
                     const SizedBox(height: 18),
 
-                    // Checkbox
                     Row(
                       children: [
                         SizedBox(
@@ -542,11 +698,13 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        const Text(
-                          'Remember me on this device',
-                          style: TextStyle(
-                            color: Color(0xFF64748B),
-                            fontSize: 13,
+                        const Expanded(
+                          child: Text(
+                            'Remember me on this device',
+                            style: TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
@@ -554,7 +712,6 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
 
                     const SizedBox(height: 26),
 
-                    // Primary CTA Button (Picture 2)
                     SizedBox(
                       width: double.infinity,
                       height: 54,
@@ -603,7 +760,6 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
               ),
             ),
 
-            // Bottom Left Floating Logo Badge (Picture 2)
             Positioned(
               left: 20,
               bottom: 20,
@@ -623,7 +779,7 @@ class _AthleteLoginScreenState extends ConsumerState<AthleteLoginScreen> {
                       height: 28,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const Text(
-                        'N',
+                        'P',
                         style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,

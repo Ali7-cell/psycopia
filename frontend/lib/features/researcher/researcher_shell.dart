@@ -13,12 +13,7 @@ class ResearcherShell extends StatefulWidget {
 
 class _ResearcherShellState extends State<ResearcherShell> {
   late int _currentIndex;
-
-  final List<Widget> _screens = const [
-    ResearcherDashboardScreen(),
-    ResearcherExportScreen(),
-    ResearcherProfileScreen(),
-  ];
+  int _refreshTick = 0;
 
   @override
   void initState() {
@@ -26,12 +21,32 @@ class _ResearcherShellState extends State<ResearcherShell> {
     _currentIndex = widget.initialTab;
   }
 
+  void _selectTab(int idx) {
+    setState(() {
+      _currentIndex = idx;
+      _refreshTick++;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final screens = [
+      ResearcherDashboardScreen(
+        refreshTick: _currentIndex == 0 ? _refreshTick : -1,
+        onStudyGroupChanged: () => setState(() => _refreshTick++),
+      ),
+      ResearcherExportScreen(
+        refreshTick: _currentIndex == 1 ? _refreshTick : -1,
+      ),
+      ResearcherProfileScreen(
+        refreshTick: _currentIndex == 2 ? _refreshTick : -1,
+      ),
+    ];
+
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: _screens,
+        children: screens,
       ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
@@ -82,7 +97,7 @@ class _ResearcherShellState extends State<ResearcherShell> {
     final color = isSelected ? const Color(0xFF0D9488) : const Color(0xFF94A3B8);
 
     return InkWell(
-      onTap: () => setState(() => _currentIndex = index),
+      onTap: () => _selectTab(index),
       borderRadius: BorderRadius.circular(16),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),

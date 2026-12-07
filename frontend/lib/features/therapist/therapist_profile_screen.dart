@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/api_client.dart';
+import '../../core/app_colors.dart';
 import '../../core/auth_state.dart';
 import '../../core/toast_service.dart';
 
 class TherapistProfileScreen extends ConsumerStatefulWidget {
-  const TherapistProfileScreen({super.key});
+  final int refreshTick;
+
+  const TherapistProfileScreen({super.key, this.refreshTick = 0});
 
   @override
   ConsumerState<TherapistProfileScreen> createState() => _TherapistProfileScreenState();
@@ -17,23 +20,22 @@ class TherapistProfileScreen extends ConsumerStatefulWidget {
 class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _nameController = TextEditingController(text: 'Dr. Sarah Jenkins, PT, DPT');
-  final _emailController = TextEditingController(text: 'sarah.jenkins@psycopia.com');
-  final _phoneController = TextEditingController(text: '+1 (555) 987-6543');
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _specialtyController = TextEditingController(text: 'Orthopedic Physical Therapy & ACL Rehab');
 
-  // Backups for cancel functionality
-  String _savedName = 'Dr. Sarah Jenkins, PT, DPT';
-  String _savedEmail = 'sarah.jenkins@psycopia.com';
-  String _savedPhone = '+1 (555) 987-6543';
+  String _savedName = '';
+  String _savedEmail = '';
+  String _savedPhone = '';
   String _savedSpecialty = 'Orthopedic Physical Therapy & ACL Rehab';
   String? _savedAvatarAsset;
+  int _activePatientCount = 0;
 
   bool _pushNotifications = true;
   bool _isSaving = false;
   bool _isEditing = false;
 
-  // Selected avatar asset (null = dummy placeholder)
   String? _selectedAvatarAsset;
 
   @override
@@ -42,15 +44,40 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
     _loadProfile();
   }
 
+  @override
+  void didUpdateWidget(covariant TherapistProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isEditing && widget.refreshTick >= 0 && widget.refreshTick != oldWidget.refreshTick) {
+      _loadProfile();
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    _specialtyController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadProfile() async {
     try {
-      final res = await ApiClient.get('/api/v1/therapist/me');
-      if (res.statusCode == 200) {
-        final profile = json.decode(res.body);
+      final results = await Future.wait([
+        ApiClient.get('/api/v1/therapist/me'),
+        ApiClient.get('/api/v1/therapist/patients'),
+      ]);
+      int patientCount = _activePatientCount;
+      if (results[1].statusCode == 200) {
+        final patBody = json.decode(results[1].body);
+        patientCount = ((patBody['count'] ?? (patBody['data'] as List?)?.length ?? 0) as num).toInt();
+      }
+      if (results[0].statusCode == 200) {
+        final profile = json.decode(results[0].body);
         final name = profile['full_name']?.toString() ?? 'Therapist';
         final email = profile['email']?.toString() ?? '';
-        final spec = profile['specialty']?.toString() ?? 'Physical Therapy';
-        final phone = profile['phone']?.toString() ?? '+1 (555) 987-6543';
+        final spec = profile['specialty']?.toString() ?? 'Orthopedic Physical Therapy & ACL Rehab';
+        final phone = profile['phone']?.toString() ?? '';
         if (mounted) {
           setState(() {
             _nameController.text = name;
@@ -61,6 +88,7 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
             _savedSpecialty = spec;
             _phoneController.text = phone;
             _savedPhone = phone;
+            _activePatientCount = patientCount;
           });
         }
       }
@@ -208,7 +236,7 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
                 // Option 2: Therapist Avatar
                 GestureDetector(
                   onTap: () {
-                    setState(() => _selectedAvatarAsset = 'assets/therapist_avatar.png');
+                    setState(() => _selectedAvatarAsset = AppColors.therapistAvatarAsset);
                     Navigator.of(ctx).pop();
                     ToastService.show(context, 'Therapist avatar selected', type: ToastType.success);
                   },
@@ -220,13 +248,13 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _selectedAvatarAsset == 'assets/therapist_avatar.png' ? const Color(0xFF07374A) : const Color(0xFFCBD5E1),
-                            width: _selectedAvatarAsset == 'assets/therapist_avatar.png' ? 3 : 1,
+                            color: _selectedAvatarAsset == AppColors.therapistAvatarAsset ? const Color(0xFF07374A) : const Color(0xFFCBD5E1),
+                            width: _selectedAvatarAsset == AppColors.therapistAvatarAsset ? 3 : 1,
                           ),
                         ),
                         child: ClipOval(
                           child: Image.asset(
-                            'assets/therapist_avatar.png',
+                            AppColors.therapistAvatarAsset,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(Icons.person_rounded, size: 36),
                           ),
@@ -241,7 +269,7 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
                 // Option 3: Athlete Avatar
                 GestureDetector(
                   onTap: () {
-                    setState(() => _selectedAvatarAsset = 'assets/athlete_avatar.png');
+                    setState(() => _selectedAvatarAsset = AppColors.athleteAvatarAsset);
                     Navigator.of(ctx).pop();
                     ToastService.show(context, 'Avatar selected', type: ToastType.success);
                   },
@@ -253,13 +281,13 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _selectedAvatarAsset == 'assets/athlete_avatar.png' ? const Color(0xFF07374A) : const Color(0xFFCBD5E1),
-                            width: _selectedAvatarAsset == 'assets/athlete_avatar.png' ? 3 : 1,
+                            color: _selectedAvatarAsset == AppColors.athleteAvatarAsset ? const Color(0xFF07374A) : const Color(0xFFCBD5E1),
+                            width: _selectedAvatarAsset == AppColors.athleteAvatarAsset ? 3 : 1,
                           ),
                         ),
                         child: ClipOval(
                           child: Image.asset(
-                            'assets/athlete_avatar.png',
+                            AppColors.athleteAvatarAsset,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(Icons.person_rounded, size: 36),
                           ),
@@ -520,17 +548,17 @@ class _TherapistProfileScreenState extends ConsumerState<TherapistProfileScreen>
                           borderRadius: BorderRadius.circular(28),
                           border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
-                        child: const Column(
+                        child: Column(
                           children: [
                             Text(
-                              '4 Active',
-                              style: TextStyle(
+                              '$_activePatientCount Active',
+                              style: const TextStyle(
                                 color: Color(0xFF0D9488),
                                 fontSize: 16,
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
-                            Text(
+                            const Text(
                               'Patients',
                               style: TextStyle(
                                 color: Color(0xFF0D9488),

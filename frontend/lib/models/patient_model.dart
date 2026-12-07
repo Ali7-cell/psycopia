@@ -6,23 +6,53 @@ class PatientModel {
   final String id;
   final String name;
   final String email;
+  final String? phone;
+  final int? age;
   final StatusVariant status;
   final String protocol;
   final int week;
   final int progressPercent;
+  final int remainingPercent;
   final int painRating;
+  final String? painLocation;
   final int adherencePercent;
+  final int completedExercises;
+  final int totalExercises;
+  final String? dietPlan;
+  final String? studyGroup;
+  final double? latestGaitSpeed;
+  final double? latestStrideLength;
+  final double? latestPostureAngle;
+  final int? latestSteps;
+  final String? activePlanTitle;
+  final String? activePlanNotes;
+  final List<Map<String, dynamic>> activeExercises;
 
   PatientModel({
     required this.id,
     required this.name,
     required this.email,
+    this.phone,
+    this.age,
     required this.status,
     required this.protocol,
     required this.week,
     required this.progressPercent,
+    required this.remainingPercent,
     required this.painRating,
+    this.painLocation,
     required this.adherencePercent,
+    this.completedExercises = 0,
+    this.totalExercises = 0,
+    this.dietPlan,
+    this.studyGroup,
+    this.latestGaitSpeed,
+    this.latestStrideLength,
+    this.latestPostureAngle,
+    this.latestSteps,
+    this.activePlanTitle,
+    this.activePlanNotes,
+    this.activeExercises = const [],
   });
 
   String get injuryCondition => protocol;
@@ -52,73 +82,60 @@ class PatientModel {
       return StatusVariant.onTrack;
     }
 
+    int parseIntField(dynamic val, [int fallback = 0]) {
+      if (val is int) return val;
+      if (val is num) return val.round();
+      return int.tryParse(val?.toString() ?? '') ?? fallback;
+    }
+
+    final prog = parseIntField(json['progress_percent'] ?? json['progressPercent'], 0).clamp(0, 100);
+    final rem = parseIntField(json['remaining_percent'] ?? json['remainingPercent'], 100 - prog).clamp(0, 100);
+
+    final rawEx = json['active_exercises'];
+    final List<Map<String, dynamic>> parsedEx = [];
+    if (rawEx is List) {
+      for (final item in rawEx) {
+        if (item is Map) {
+          parsedEx.add(Map<String, dynamic>.from(item));
+        }
+      }
+    }
+
     return PatientModel(
       id: json['id']?.toString() ?? json['_id']?.toString() ?? '',
-      name: json['name']?.toString() ?? json['full_name']?.toString() ?? (json['sport'] != null ? '${json['sport']} Athlete' : 'Patient'),
+      name: json['name']?.toString() ??
+          json['full_name']?.toString() ??
+          (json['sport'] != null ? '${json['sport']} Athlete' : 'Patient'),
       email: json['email']?.toString() ?? '',
+      phone: json['phone']?.toString(),
+      age: json['age'] != null ? parseIntField(json['age'], 0) : null,
       status: resolveStatus(),
-      protocol: json['protocol']?.toString() ?? (json['sport'] != null ? '${json['sport']} Protocol' : 'Rehab Protocol'),
-      week: (json['week'] ?? json['recovery_week'] ?? 1) is int
-          ? (json['week'] ?? json['recovery_week'] ?? 1) as int
-          : int.tryParse(json['week']?.toString() ?? json['recovery_week']?.toString() ?? '1') ?? 1,
-      progressPercent: (json['progressPercent'] ?? json['progress_percent'] ?? 50) is int
-          ? (json['progressPercent'] ?? json['progress_percent'] ?? 50) as int
-          : int.tryParse(json['progressPercent']?.toString() ?? '50') ?? 50,
-      painRating: (json['painRating'] ?? json['pain_score'] ?? 3) is int
-          ? (json['painRating'] ?? json['pain_score'] ?? 3) as int
-          : int.tryParse(json['painRating']?.toString() ?? '3') ?? 3,
-      adherencePercent: (json['adherencePercent'] ?? json['adherence_percent'] ?? 80) is int
-          ? (json['adherencePercent'] ?? json['adherence_percent'] ?? 80) as int
-          : int.tryParse(json['adherencePercent']?.toString() ?? '80') ?? 80,
+      protocol: json['protocol']?.toString() ??
+          json['sport']?.toString() ??
+          'ACL Rehabilitation',
+      week: parseIntField(json['week'] ?? json['recovery_week'], 1).clamp(1, 104),
+      progressPercent: prog,
+      remainingPercent: rem,
+      painRating: parseIntField(
+        json['pain_severity'] ?? json['pain_score'] ?? json['painRating'],
+        0,
+      ),
+      painLocation: json['pain_locations']?.toString() ?? json['pain_location']?.toString(),
+      adherencePercent: parseIntField(
+        json['adherence_percent'] ?? json['adherencePercent'],
+        0,
+      ),
+      completedExercises: parseIntField(json['completed_exercises'], 0),
+      totalExercises: parseIntField(json['total_exercises'], parsedEx.length),
+      dietPlan: json['diet_plan']?.toString(),
+      studyGroup: json['study_group']?.toString(),
+      latestGaitSpeed: (json['latest_gs'] as num?)?.toDouble(),
+      latestStrideLength: (json['latest_sl'] as num?)?.toDouble(),
+      latestPostureAngle: (json['latest_pa'] as num?)?.toDouble(),
+      latestSteps: (json['latest_sc'] as num?)?.toInt(),
+      activePlanTitle: json['active_plan_title']?.toString(),
+      activePlanNotes: json['active_plan_notes']?.toString(),
+      activeExercises: parsedEx,
     );
-  }
-
-  static List<PatientModel> getMockRoster() {
-    return [
-      PatientModel(
-        id: 'pat-1',
-        name: 'Alex Morgan',
-        email: 'alex.morgan@example.com',
-        status: StatusVariant.nearRecovery,
-        protocol: 'ACL Reconstruction (Hamstring)',
-        week: 6,
-        progressPercent: 88,
-        painRating: 2,
-        adherencePercent: 94,
-      ),
-      PatientModel(
-        id: 'pat-2',
-        name: 'Marcus Vance',
-        email: 'marcus.vance@example.com',
-        status: StatusVariant.onTrack,
-        protocol: 'ACL Meniscus Repair',
-        week: 4,
-        progressPercent: 65,
-        painRating: 4,
-        adherencePercent: 88,
-      ),
-      PatientModel(
-        id: 'pat-3',
-        name: 'Elena Rostova',
-        email: 'elena.rostova@example.com',
-        status: StatusVariant.nearRecovery,
-        protocol: 'Conservative ACL Rehab',
-        week: 8,
-        progressPercent: 92,
-        painRating: 1,
-        adherencePercent: 96,
-      ),
-      PatientModel(
-        id: 'pat-4',
-        name: 'David Kim',
-        email: 'david.kim@example.com',
-        status: StatusVariant.needsAttention,
-        protocol: 'Quad Tendon Autograft',
-        week: 2,
-        progressPercent: 35,
-        painRating: 7,
-        adherencePercent: 50,
-      ),
-    ];
   }
 }

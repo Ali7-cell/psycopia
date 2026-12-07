@@ -1,7 +1,9 @@
 """
-routers/auth.py — Authentication endpoints.
+routers/auth.py — Authentication & user self-profile endpoints.
 
 POST /register, /login, /refresh, /logout
+GET  /me — fetch authenticated user profile
+PUT  /me — update authenticated user profile (full_name, email, phone)
 GET  /invite/{token} — validate an athlete invite token
 """
 
@@ -21,6 +23,7 @@ from app.models.user import (
     TokenResponse,
     UserCreate,
     UserPublic,
+    UserUpdate,
 )
 from app.repositories.invite_repo import InviteRepository
 from app.repositories.user_repo import UserRepository
@@ -41,6 +44,14 @@ async def register(
         full_name=body.full_name,
         role=body.role,
         invite_token=body.invite_token,
+        phone=body.phone,
+        sport=body.sport,
+        age=body.age,
+        gender=body.gender,
+        pain_severity=body.pain_severity,
+        pain_locations=body.pain_locations,
+        specialty=body.specialty,
+        license_number=body.license_number,
     )
     return user
 
@@ -51,7 +62,7 @@ async def login(
     db: PostgresDB = Depends(get_database),
 ):
     """
-    Brute-force protected.  Same error message for wrong password,
+    Brute-force protected. Same error message for wrong password,
     unknown email, or lockout — never leaks email existence.
     """
     service = AuthService(db)
@@ -64,10 +75,7 @@ async def refresh(
     db: PostgresDB = Depends(get_database),
 ):
     """
-    Rotate refresh token.  Three outcomes:
-    1. Invalid/garbage token → 401
-    2. Valid, unused → rotate, issue new pair
-    3. Valid, already used → theft detected → revoke all → 401
+    Rotate refresh token with replay/theft detection.
     """
     service = AuthService(db)
     return await service.refresh(body.refresh_token)
@@ -91,6 +99,19 @@ async def get_me(
     """Return the authenticated user's public profile."""
     service = AuthService(db)
     return await service.get_user_by_id(current_user["sub"])
+
+
+@router.put("/me", response_model=UserPublic)
+async def update_me(
+    body: UserUpdate,
+    db: PostgresDB = Depends(get_database),
+    current_user: dict = Depends(get_current_user),
+):
+    """Update the authenticated user's profile (name, email, phone, specialty)."""
+    service = AuthService(db)
+    return await service.update_user_profile(
+        current_user["sub"], body.model_dump(exclude_unset=True)
+    )
 
 
 @router.get("/invite/{token}", response_model=InviteValidation)
@@ -117,7 +138,6 @@ async def validate_invite(
         if expires_at < now:
             raise NotFoundError("Invite has expired")
 
-    # Optionally resolve therapist name
     therapist_name = None
     user_repo = UserRepository(db)
     therapist = await user_repo.find_by_id(invite["therapist_id"])
@@ -131,4 +151,3 @@ async def validate_invite(
         status=invite["status"],
         expires_at=invite["expires_at"],
     )
-
