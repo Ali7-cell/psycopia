@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../api_client.dart';
 import 'gait_metrics_calculator.dart';
@@ -66,6 +68,41 @@ class BleService {
   Stream<List<ScanResult>> get scanResultsStream =>
       _scanResultsController.stream;
 
+  final _errorController = StreamController<String?>.broadcast();
+  Stream<String?> get errorStream => _errorController.stream;
+  String? _lastError;
+  String? get lastError => _lastError;
+
+  void _setError(String? msg) {
+    _lastError = msg;
+    _errorController.add(msg);
+  }
+
+  /// Request required Android/iOS Bluetooth runtime permissions before scan/connect.
+  Future<bool> _ensureBlePermissions() async {
+    if (kIsWeb) return true;
+    if (Platform.isAndroid) {
+      final statuses = await [
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.locationWhenInUse,
+      ].request();
+
+      final scanOk = statuses[Permission.bluetoothScan]?.isGranted == true ||
+          statuses[Permission.locationWhenInUse]?.isGranted == true;
+      final connectOk = statuses[Permission.bluetoothConnect]?.isGranted == true ||
+          statuses[Permission.bluetoothConnect]?.isRestricted == false;
+
+      if (!scanOk || !connectOk) {
+        _setError(
+          'Bluetooth permission denied. Allow Nearby Devices / Bluetooth in Android Settings.',
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+
   bool get isConnected =>
       _connectedDevice != null &&
       _lastKnownState == BluetoothConnectionState.connected;
@@ -89,10 +126,33 @@ class BleService {
   /// Scans for BLE peripherals advertising in the area.
   /// Logs all discovered devices, remote IDs, RSSI, and advertised services.
   Future<void> startScan({Duration timeout = const Duration(seconds: 15)}) async {
+    _setError(null);
     try {
       if (!await FlutterBluePlus.isSupported) {
-        debugPrint('BLE: Bluetooth is not supported on this platform/hardware');
+        _setError('Bluetooth Low Energy is not supported on this device.');
         return;
+      }
+
+      if (!await _ensureBlePermissions()) {
+        return;
+      }
+
+      var adapterState = await FlutterBluePlus.adapterState.first;
+      if (adapterState != BluetoothAdapterState.on) {
+        if (!kIsWeb && Platform.isAndroid) {
+          try {
+            await FlutterBluePlus.turnOn();
+            adapterState = await FlutterBluePlus.adapterState
+                .firstWhere((s) => s == BluetoothAdapterState.on)
+                .timeout(const Duration(seconds: 6));
+          } catch (_) {
+            _setError('Please turn on Bluetooth to scan for WT901BLECL sensors.');
+            return;
+          }
+        } else {
+          _setError('Please turn on Bluetooth to scan for sensors.');
+          return;
+        }
       }
 
       await stopScan();
@@ -113,10 +173,11 @@ class BleService {
       debugPrint('BLE: Starting BLE scan (timeout: ${timeout.inSeconds}s)...');
       await FlutterBluePlus.startScan(
         timeout: timeout,
-        androidUsesFineLocation: true,
+        androidUsesFineLocation: false,
       );
     } catch (e, stack) {
       debugPrint('BLE: Error during scan start: $e\n$stack');
+      _setError('Unable to scan for Bluetooth devices. Check Bluetooth & Nearby Devices permission.');
     }
   }
 
@@ -138,23 +199,31 @@ class BleService {
   /// Connects to a target [BluetoothDevice], discovers GATT services,
   /// logs all UUIDs, and subscribes to the WitMotion notification characteristic.
   Future<bool> connect(BluetoothDevice device) async {
+    _setError(null);
     _isUserDisconnect = false;
     _reconnectTimer?.cancel();
     await stopScan();
 
+    if (!await _ensureBlePermissions()) {
+      return false;
+    }
+
     try {
       debugPrint('BLE: Connecting to ${device.platformName} [${device.remoteId}]...');
+
+      bool hasConnected = false;
 
       // Listen for connection status transitions
       await _connectionStateSub?.cancel();
       _connectionStateSub = device.connectionState.listen((state) {
         debugPrint('BLE: Device ${device.remoteId} state changed -> $state');
-        _updateConnectionState(state);
 
         if (state == BluetoothConnectionState.connected) {
+          hasConnected = true;
           _connectedDevice = device;
           _reconnectAttempts = 0;
-        } else if (state == BluetoothConnectionState.disconnected) {
+          _updateConnectionState(state);
+        } else if (state == BluetoothConnectionState.disconnected && hasConnected) {
           _cleanupOnDisconnect();
           if (!_isUserDisconnect) {
             _scheduleReconnect(device);
@@ -167,10 +236,20 @@ class BleService {
         autoConnect: false,
         timeout: const Duration(seconds: 15),
       );
+      hasConnected = true;
+      _connectedDevice = device;
+      _updateConnectionState(BluetoothConnectionState.connected);
+
+      if (!kIsWeb && Platform.isAndroid) {
+        try {
+          await device.requestMtu(247);
+        } catch (_) {}
+      }
 
       // Perform GATT discovery
       final success = await _discoverGattAndSubscribe(device);
       if (!success) {
+        _setError('Connected but no WitMotion telemetry characteristic was found.');
         debugPrint('BLE: Failed to subscribe to notify characteristic. Disconnecting...');
         await disconnect();
         return false;
@@ -179,6 +258,7 @@ class BleService {
       return true;
     } catch (e, stack) {
       debugPrint('BLE: Connection failed to ${device.remoteId}: $e\n$stack');
+      _setError('Could not connect to sensor. Make sure it is powered on and nearby.');
       _cleanupOnDisconnect();
       return false;
     }
@@ -271,7 +351,7 @@ class BleService {
 
       // Listen for streaming incoming packet bytes
       await _charNotificationSub?.cancel();
-      _charNotificationSub = targetChar.lastValueStream.listen(
+      _charNotificationSub = targetChar.onValueReceived.listen(
         _handleIncomingBytes,
         onError: (err) => debugPrint('BLE: Notification stream error: $err'),
       );
@@ -406,9 +486,10 @@ class BleService {
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        // Upload successful: remove uploaded items from buffer
-        _uploadBuffer.removeRange(0, batchSize);
-        debugPrint('BLE Upload: Successfully uploaded batch of $batchSize sensor packets');
+        // Upload successful: remove uploaded items from buffer safely
+        final removeCount = batchSize.clamp(0, _uploadBuffer.length);
+        _uploadBuffer.removeRange(0, removeCount);
+        debugPrint('BLE Upload: Successfully uploaded batch of $removeCount sensor packets');
       } else {
         debugPrint(
           'BLE Upload: Server responded with HTTP ${response.statusCode}. '

@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../core/api_client.dart';
+import '../../core/ble_provider.dart';
 import '../../widgets/custom_bar_chart.dart';
 import '../../widgets/custom_line_chart.dart';
 
@@ -13,9 +15,13 @@ class RecoveryProgressScreen extends StatefulWidget {
 }
 
 class _RecoveryProgressScreenState extends State<RecoveryProgressScreen> {
-  List<double> _painValues = [6.0, 5.0, 4.0, 3.0, 3.0, 2.0, 2.0];
-  final List<double> _gaitValues = [0.95, 1.02, 1.10, 1.18, 1.24, 1.31, 1.38];
-  final List<double> _adherenceValues = [100.0, 85.0, 100.0, 90.0, 100.0, 80.0, 100.0];
+  List<double> _painValues = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  List<double> _gaitValues = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  List<double> _adherenceValues = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  double _avgGaitSpeed = 0.0;
+  int _dailySteps = 0;
+  double _strideLength = 0.0;
+  double _postureAngle = 0.0;
 
   @override
   void initState() {
@@ -26,38 +32,92 @@ class _RecoveryProgressScreenState extends State<RecoveryProgressScreen> {
   Future<void> _loadProgressData() async {
     try {
       final profileRes = await ApiClient.get('/api/v1/athletes/me');
-      if (profileRes.statusCode == 200) {
-        final profile = json.decode(profileRes.body);
-        final athleteId = profile['id']?.toString() ?? profile['_id']?.toString() ?? '';
-        if (athleteId.isNotEmpty) {
-          final painRes = await ApiClient.get('/api/v1/pain/athlete/$athleteId?limit=7');
-          if (painRes.statusCode == 200) {
-            final body = json.decode(painRes.body);
-            final List<dynamic> logs = body['data'] ?? [];
-            if (logs.isNotEmpty) {
-              final vals = logs.map((e) => ((e['pain_level'] ?? 0) as num).toDouble()).toList();
-              while (vals.length < 7) {
-                vals.insert(0, vals.first);
-              }
-              if (mounted) {
-                setState(() {
-                  _painValues = vals.sublist(vals.length - 7);
-                });
-              }
-            }
+      if (profileRes.statusCode != 200) return;
+      final profile = json.decode(profileRes.body);
+      final athleteId = profile['id']?.toString() ?? profile['_id']?.toString() ?? '';
+      if (athleteId.isEmpty) return;
+
+      final results = await Future.wait([
+        ApiClient.get('/api/v1/pain/athlete/$athleteId', queryParams: {'limit': '7'}),
+        ApiClient.get('/api/v1/sensors/data/$athleteId', queryParams: {'limit': '50'}),
+        ApiClient.get('/api/v1/exercises/athlete/$athleteId', queryParams: {'limit': '7'}),
+      ]);
+
+      List<double> painVals = _painValues;
+      if (results[0].statusCode == 200) {
+        final logs = (json.decode(results[0].body)['data'] as List?) ?? [];
+        if (logs.isNotEmpty) {
+          final vals = logs.reversed.map((e) => ((e['pain_level'] ?? 0) as num).toDouble()).toList();
+          while (vals.length < 7) {
+            vals.insert(0, vals.first);
           }
+          painVals = vals.sublist(vals.length - 7);
         }
+      }
+
+      List<double> gaitVals = _gaitValues;
+      double avgGs = _avgGaitSpeed;
+      int steps = _dailySteps;
+      double avgSl = _strideLength;
+      double avgPa = _postureAngle;
+
+      if (results[1].statusCode == 200) {
+        final sLogs = (json.decode(results[1].body)['data'] as List?) ?? [];
+        if (sLogs.isNotEmpty) {
+          final ordered = sLogs.reversed.toList();
+          final gsList = ordered.map((e) => ((e['gs'] ?? 0) as num).toDouble()).toList();
+          avgGs = gsList.reduce((a, b) => a + b) / gsList.length;
+          steps = ordered.map((e) => ((e['sc'] ?? 0) as num).toInt()).reduce((a, b) => a > b ? a : b);
+          final slList = ordered.map((e) => ((e['sl'] ?? 0) as num).toDouble()).toList();
+          avgSl = slList.reduce((a, b) => a + b) / slList.length;
+          avgPa = ((ordered.last['pa'] ?? 0) as num).toDouble();
+
+          final recentGs = gsList.length > 7 ? gsList.sublist(gsList.length - 7) : List<double>.from(gsList);
+          while (recentGs.length < 7) {
+            recentGs.insert(0, recentGs.first);
+          }
+          gaitVals = recentGs;
+        }
+      }
+
+      List<double> adhVals = _adherenceValues;
+      if (results[2].statusCode == 200) {
+        final eLogs = (json.decode(results[2].body)['data'] as List?) ?? [];
+        if (eLogs.isNotEmpty) {
+          final vals = eLogs.reversed.map((e) => e['completed'] == true ? 100.0 : 0.0).toList();
+          while (vals.length < 7) {
+            vals.insert(0, 0.0);
+          }
+          adhVals = vals.sublist(vals.length - 7);
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _painValues = painVals;
+          _gaitValues = gaitVals;
+          _adherenceValues = adhVals;
+          _avgGaitSpeed = avgGs;
+          _dailySteps = steps;
+          _strideLength = avgSl;
+          _postureAngle = avgPa;
+        });
       }
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
+    final ble = Provider.of<BleProvider>(context);
     final days = ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'];
     final gaitValues = _gaitValues;
     final painValues = _painValues;
     final adherenceValues = _adherenceValues;
     final weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final displayGs = ble.isConnected ? ble.gaitSpeed : _avgGaitSpeed;
+    final displaySteps = ble.isConnected ? ble.stepCount : _dailySteps;
+    final displaySl = ble.isConnected ? ble.strideLength : _strideLength;
+    final displayPa = ble.isConnected ? ble.postureAngle : _postureAngle;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -389,22 +449,22 @@ class _RecoveryProgressScreenState extends State<RecoveryProgressScreen> {
                 children: [
                   _buildSnapshotCard(
                     icon: Icons.directions_walk_rounded,
-                    value: '1.38 m/s',
+                    value: '${displayGs.toStringAsFixed(2)} m/s',
                     label: 'Avg Gait Speed',
                   ),
                   _buildSnapshotCard(
                     icon: Icons.local_fire_department_outlined,
-                    value: '8,420',
+                    value: '$displaySteps',
                     label: 'Daily Steps',
                   ),
                   _buildSnapshotCard(
                     icon: Icons.square_foot_rounded,
-                    value: '0.68 m',
+                    value: '${displaySl.toStringAsFixed(2)} m',
                     label: 'Stride Length',
                   ),
                   _buildSnapshotCard(
                     icon: Icons.explore_outlined,
-                    value: '4.2°',
+                    value: '${displayPa.toStringAsFixed(1)}°',
                     label: 'Posture Angle',
                   ),
                 ],

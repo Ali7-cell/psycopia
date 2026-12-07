@@ -26,7 +26,7 @@ class StudyGroupUpdate(BaseModel):
 
 
 class AthleteCreate(BaseModel):
-    """Input schema for creating/updating an athlete profile."""
+    """Input schema for creating an athlete profile."""
 
     user_id: str
     age: int = Field(..., ge=10, le=100)
@@ -35,6 +35,20 @@ class AthleteCreate(BaseModel):
     injury_date: Optional[datetime] = None
     surgery_date: Optional[datetime] = None
     recovery_week: int = Field(default=1, ge=1, le=104)
+    assigned_therapist_id: Optional[str] = None
+    study_group: Optional[StudyGroup] = None
+    fcm_device_token: Optional[str] = None
+
+
+class AthleteUpdate(BaseModel):
+    """Partial update schema for athlete profile fields."""
+
+    age: Optional[int] = Field(default=None, ge=10, le=100)
+    gender: Optional[str] = Field(default=None, pattern="^(male|female|other)$")
+    sport: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    injury_date: Optional[datetime] = None
+    surgery_date: Optional[datetime] = None
+    recovery_week: Optional[int] = Field(default=None, ge=1, le=104)
     assigned_therapist_id: Optional[str] = None
     study_group: Optional[StudyGroup] = None
     fcm_device_token: Optional[str] = None

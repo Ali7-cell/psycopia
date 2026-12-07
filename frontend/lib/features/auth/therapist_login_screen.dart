@@ -27,6 +27,16 @@ class _TherapistLoginScreenState extends ConsumerState<TherapistLoginScreen> {
 
   bool _isSubmitting = false;
 
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _nameController.dispose();
+    _licenseController.dispose();
+    _specialtyController.dispose();
+    super.dispose();
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -41,6 +51,8 @@ class _TherapistLoginScreenState extends ConsumerState<TherapistLoginScreen> {
           password: _passwordController.text,
           fullName: _nameController.text.trim(),
           role: 'therapist',
+          licenseNumber: _licenseController.text.trim(),
+          specialty: _specialtyController.text.trim(),
         );
       } else {
         await auth.login(
@@ -515,7 +527,20 @@ class _TherapistLoginScreenState extends ConsumerState<TherapistLoginScreen> {
                     TextFormField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
-                      validator: (v) => v == null || v.length < 6 ? 'Password must be at least 6 characters' : null,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Enter your password';
+                        if (!_isJoinNetwork) {
+                          return v.length < 6 ? 'Password must be at least 6 characters' : null;
+                        }
+                        if (v.length < 8) return 'Password must be at least 8 characters';
+                        if (!RegExp(r'[A-Z]').hasMatch(v)) return 'Include at least 1 uppercase letter';
+                        if (!RegExp(r'[a-z]').hasMatch(v)) return 'Include at least 1 lowercase letter';
+                        if (!RegExp(r'[0-9]').hasMatch(v)) return 'Include at least 1 number';
+                        if (!RegExp(r'[!@#\$%^&*(),.?":{}|<>_\-+=/\\\[\]~`]').hasMatch(v)) {
+                          return 'Include at least 1 special character (e.g. Doc@1234)';
+                        }
+                        return null;
+                      },
                       style: const TextStyle(color: Color(0xFF072436), fontSize: 14.5),
                       decoration: InputDecoration(
                         hintText: '••••••••',

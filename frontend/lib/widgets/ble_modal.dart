@@ -14,9 +14,12 @@ class BleModal extends StatefulWidget {
 class _BleModalState extends State<BleModal> {
   bool _isConnecting = false;
 
-  void _startScan(BleProvider ble) {
-    ble.startScan();
+  Future<void> _startScan(BleProvider ble) async {
     ToastService.show(context, 'Scanning for nearby BLE sensors...', type: ToastType.info);
+    await ble.startScan();
+    if (mounted && ble.lastError != null) {
+      ToastService.show(context, ble.lastError!, type: ToastType.error);
+    }
   }
 
   @override

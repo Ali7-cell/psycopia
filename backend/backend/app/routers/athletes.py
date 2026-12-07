@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 
 from app.core.security import get_current_user, require_role
 from app.db.postgres import PostgresDB, get_database
-from app.models.athlete import AthleteCreate, AthletePublic, StudyGroupUpdate
+from app.models.athlete import AthleteCreate, AthletePublic, AthleteUpdate, StudyGroupUpdate
 from app.services.athlete_service import AthleteService
 
 router = APIRouter(prefix="/api/v1/athletes", tags=["athletes"])
@@ -46,7 +46,7 @@ async def get_athlete(
 @router.put("/{athlete_id}", response_model=AthletePublic)
 async def update_athlete(
     athlete_id: str,
-    body: AthleteCreate,
+    body: AthleteUpdate,
     db: PostgresDB = Depends(get_database),
     current_user: dict = Depends(get_current_user),
 ):

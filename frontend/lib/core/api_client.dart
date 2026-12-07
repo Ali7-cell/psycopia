@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// token injection, and single-flight auto-refresh.
 class ApiClient {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static const Duration _timeout = Duration(seconds: 30);
+  static const Duration _timeout = Duration(seconds: 45);
 
   /// Override at build time via `--dart-define=API_BASE_URL=...` for local dev.
   /// Defaults to the live FastAPI Cloud production backend.
@@ -152,7 +152,7 @@ class ApiClient {
     var headers = await _authHeaders();
     var response = await http.get(uri, headers: headers).timeout(_timeout);
 
-    if (response.statusCode == 401) {
+    if (response.statusCode == 401 && !path.startsWith('/api/v1/auth/')) {
       final refreshed = await _tryRefresh();
       if (refreshed) {
         headers = await _authHeaders();
@@ -175,7 +175,7 @@ class ApiClient {
         )
         .timeout(_timeout);
 
-    if (response.statusCode == 401) {
+    if (response.statusCode == 401 && !path.startsWith('/api/v1/auth/')) {
       final refreshed = await _tryRefresh();
       if (refreshed) {
         headers = await _authHeaders();
@@ -204,7 +204,7 @@ class ApiClient {
         )
         .timeout(_timeout);
 
-    if (response.statusCode == 401) {
+    if (response.statusCode == 401 && !path.startsWith('/api/v1/auth/')) {
       final refreshed = await _tryRefresh();
       if (refreshed) {
         headers = await _authHeaders();
@@ -227,7 +227,7 @@ class ApiClient {
     headers.remove('Content-Type');
     var response = await http.get(uri, headers: headers).timeout(_timeout);
 
-    if (response.statusCode == 401) {
+    if (response.statusCode == 401 && !path.startsWith('/api/v1/auth/')) {
       final refreshed = await _tryRefresh();
       if (refreshed) {
         headers = await _authHeaders();
@@ -257,7 +257,8 @@ class ApiException implements Exception {
       if (detail is List && detail.isNotEmpty) {
         final first = detail.first;
         if (first is Map && first['msg'] != null) {
-          return ApiException(response.statusCode, first['msg'].toString());
+          final msg = first['msg'].toString().replaceFirst(RegExp(r'^Value error,\s*'), '');
+          return ApiException(response.statusCode, msg);
         }
       }
       return ApiException(response.statusCode, detail.toString());

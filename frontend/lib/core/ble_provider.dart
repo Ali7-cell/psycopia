@@ -14,9 +14,12 @@ class BleProvider extends ChangeNotifier {
   StreamSubscription<BluetoothConnectionState>? _stateSub;
   StreamSubscription<GaitSample>? _gaitSub;
   StreamSubscription<List<ScanResult>>? _scanSub;
+  StreamSubscription<bool>? _isScanningSub;
+  StreamSubscription<String?>? _errorSub;
 
   List<ScanResult> _scanResults = [];
   bool _isScanning = false;
+  String? _lastError;
 
   BleProvider() {
     _initSubscriptions();
@@ -36,8 +39,13 @@ class BleProvider extends ChangeNotifier {
       notifyListeners();
     });
 
-    FlutterBluePlus.isScanning.listen((scanning) {
+    _isScanningSub = FlutterBluePlus.isScanning.listen((scanning) {
       _isScanning = scanning;
+      notifyListeners();
+    });
+
+    _errorSub = _service.errorStream.listen((err) {
+      _lastError = err;
       notifyListeners();
     });
   }
@@ -48,6 +56,7 @@ class BleProvider extends ChangeNotifier {
   String? get deviceId => _service.connectedDeviceId;
   int get batteryLevel => _service.batteryLevel;
   BluetoothConnectionState get connectionState => _service.connectionState;
+  String? get lastError => _lastError ?? _service.lastError;
 
   bool get isScanning => _isScanning;
   List<ScanResult> get scanResults => _scanResults;
@@ -112,6 +121,8 @@ class BleProvider extends ChangeNotifier {
     _stateSub?.cancel();
     _gaitSub?.cancel();
     _scanSub?.cancel();
+    _isScanningSub?.cancel();
+    _errorSub?.cancel();
     super.dispose();
   }
 }

@@ -58,6 +58,7 @@ dependencies:
 
   # Bluetooth LE for WT901BLECL IMU sensor
   flutter_blue_plus: ^1.35.7
+  permission_handler: ^11.3.1
 
 dev_dependencies:
   flutter_test:

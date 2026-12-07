@@ -80,13 +80,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Register a new user.
+  /// Register a new user and persist optional role profile fields.
   Future<void> register({
     required String email,
     required String password,
     required String fullName,
     required String role,
     String? inviteToken,
+    String? sport,
+    String? licenseNumber,
+    String? specialty,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
 
@@ -106,6 +109,35 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (response.statusCode == 201) {
         // Auto-login after registration
         await login(email: email, password: password);
+
+        // Best-effort save of optional signup profile fields
+        if (state.isAuthenticated) {
+          try {
+            if (role == 'athlete' && sport != null && sport.trim().isNotEmpty) {
+              final meRes = await ApiClient.get('/api/v1/athletes/me');
+              if (meRes.statusCode == 200) {
+                final me = json.decode(meRes.body);
+                final athId = (me['id'] ?? me['_id'] ?? '').toString();
+                if (athId.isNotEmpty) {
+                  await ApiClient.put('/api/v1/athletes/$athId', body: {
+                    'sport': sport.trim(),
+                  });
+                }
+              }
+            } else if (role == 'therapist' &&
+                ((licenseNumber != null && licenseNumber.trim().isNotEmpty) ||
+                    (specialty != null && specialty.trim().isNotEmpty))) {
+              await ApiClient.put('/api/v1/therapist/me', body: {
+                if (licenseNumber != null && licenseNumber.trim().isNotEmpty)
+                  'license_number': licenseNumber.trim(),
+                if (specialty != null && specialty.trim().isNotEmpty)
+                  'specialty': specialty.trim(),
+              });
+            }
+          } catch (_) {
+            // Non-blocking: account is already created and signed in
+          }
+        }
       } else {
         final err = ApiException.fromResponse(response);
         state = state.copyWith(isLoading: false, error: err.message);
