@@ -60,26 +60,43 @@ class PostgresDB:
     def _fetch_one_sync(
         self, query: str, params: Optional[Sequence[Any] | dict[str, Any]]
     ) -> Optional[dict[str, Any]]:
-        with self.pool.connection() as conn:
-            with conn.cursor(row_factory=dict_row) as cur:
-                cur.execute(query, params)
-                return _normalize_row(cur.fetchone())
+        for attempt in range(2):
+            try:
+                with self.pool.connection() as conn:
+                    with conn.cursor(row_factory=dict_row) as cur:
+                        cur.execute(query, params)
+                        return _normalize_row(cur.fetchone())
+            except Exception:
+                if attempt == 1:
+                    raise
 
     def _fetch_all_sync(
         self, query: str, params: Optional[Sequence[Any] | dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        with self.pool.connection() as conn:
-            with conn.cursor(row_factory=dict_row) as cur:
-                cur.execute(query, params)
-                return [_normalize_row(r) for r in cur.fetchall() if r is not None]
+        for attempt in range(2):
+            try:
+                with self.pool.connection() as conn:
+                    with conn.cursor(row_factory=dict_row) as cur:
+                        cur.execute(query, params)
+                        return [_normalize_row(r) for r in cur.fetchall() if r is not None]
+            except Exception:
+                if attempt == 1:
+                    raise
+        return []
 
     def _execute_sync(
         self, query: str, params: Optional[Sequence[Any] | dict[str, Any]]
     ) -> int:
-        with self.pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, params)
-                return cur.rowcount
+        for attempt in range(2):
+            try:
+                with self.pool.connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(query, params)
+                        return cur.rowcount
+            except Exception:
+                if attempt == 1:
+                    raise
+        return 0
 
     def _executemany_sync(
         self, query: str, params_seq: Sequence[Sequence[Any] | dict[str, Any]]
@@ -124,7 +141,10 @@ async def connect_to_postgres() -> None:
         conninfo=conninfo,
         min_size=0,
         max_size=5,
+        max_idle=60.0,
+        max_lifetime=300.0,
         timeout=15.0,
+        check=ConnectionPool.check_connection,
         open=True,
         kwargs={"row_factory": dict_row, "autocommit": True, "connect_timeout": 10},
     )

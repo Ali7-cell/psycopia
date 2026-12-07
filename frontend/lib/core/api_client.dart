@@ -85,12 +85,13 @@ class ApiClient {
   // ── User-friendly error formatting ────────────────────────
 
   static String formatError(Object error) {
+    final host = Uri.tryParse(baseUrl)?.host ?? baseUrl;
     if (error is ApiException) return error.message;
     if (error is TimeoutException) {
-      return 'Server request timed out. Please try again.';
+      return 'Connection to $host timed out. Check internet (4G/Wi-Fi) and try again.';
     }
     if (error is SocketException || error is http.ClientException) {
-      return 'Unable to reach the server. Check your connection and try again.';
+      return 'Unable to reach $host. Check internet (4G/Wi-Fi) and try again.';
     }
     return 'Something went wrong. Please try again.';
   }
