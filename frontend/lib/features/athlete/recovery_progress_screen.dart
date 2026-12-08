@@ -164,6 +164,16 @@ class _RecoveryProgressScreenState extends State<RecoveryProgressScreen> {
     final displaySl = ble.isConnected ? ble.strideLength : _strideLength;
     final displayPa = ble.isConnected ? ble.postureAngle : _postureAngle;
 
+    final List<double> chartGaitValues;
+    if (ble.isConnected && ble.liveGaitHistory.isNotEmpty) {
+      final combined = [..._gaitValues, ...ble.liveGaitHistory];
+      chartGaitValues = combined.sublist(combined.length - 7);
+    } else {
+      chartGaitValues = _gaitValues;
+    }
+    final String chartGaitBadge =
+        ble.isConnected ? 'Live BLE' : _gaitDeltaLabel;
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -238,7 +248,7 @@ class _RecoveryProgressScreenState extends State<RecoveryProgressScreen> {
                                 const Icon(Icons.north_east_rounded, color: Color(0xFF0D9488), size: 14),
                                 const SizedBox(width: 4),
                                 Text(
-                                  _gaitDeltaLabel,
+                                  chartGaitBadge,
                                   style: const TextStyle(
                                     color: Color(0xFF0D9488),
                                     fontSize: 12,
@@ -276,7 +286,7 @@ class _RecoveryProgressScreenState extends State<RecoveryProgressScreen> {
                       ),
                       const SizedBox(height: 12),
                       CustomLineChart(
-                        values: _gaitValues,
+                        values: chartGaitValues,
                         labels: const [],
                         lineColor: const Color(0xFF0D9488),
                         gradientColor: const Color(0xFF0D9488),

@@ -20,6 +20,8 @@ class BleProvider extends ChangeNotifier {
   List<ScanResult> _scanResults = [];
   bool _isScanning = false;
   String? _lastError;
+  final List<double> _liveGaitHistory = [];
+  DateTime? _lastHistorySampleAt;
 
   BleProvider() {
     _initSubscriptions();
@@ -31,6 +33,15 @@ class BleProvider extends ChangeNotifier {
     });
 
     _gaitSub = _service.gaitStream.listen((sample) {
+      final now = DateTime.now();
+      if (_lastHistorySampleAt == null ||
+          now.difference(_lastHistorySampleAt!).inMilliseconds >= 800) {
+        _lastHistorySampleAt = now;
+        _liveGaitHistory.add(double.parse(sample.gs.toStringAsFixed(2)));
+        if (_liveGaitHistory.length > 7) {
+          _liveGaitHistory.removeAt(0);
+        }
+      }
       notifyListeners();
     });
 
@@ -67,6 +78,7 @@ class BleProvider extends ChangeNotifier {
   double get gaitSpeed => _service.latestSample?.gs ?? 0.0;
   double get strideLength =>
       _service.latestSample?.sl ?? _service.gaitCalculator.estimatedStrideLength;
+  List<double> get liveGaitHistory => List.unmodifiable(_liveGaitHistory);
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
